@@ -148,7 +148,6 @@ void PlacePartition::add_keyframe(
   k.observations = observations;
   k.pose = pose;
   k.stamp = stamp;
-  k.fingerprint_stamp = mp2p_icp_filters::fingerprint_stamp(observations);
 
   const bool isNode =
     nodes_.empty() ||
@@ -204,12 +203,19 @@ std::size_t PlacePartition::pending() const
 void PlacePartition::do_work(PlaceUpdateStats & st, double maxWorkSeconds, bool all)
 {
   const double t0 = thread_cpu_seconds();
-  const auto withinBudget = [&]() {
-    return all || maxWorkSeconds <= 0 || thread_cpu_seconds() - t0 < maxWorkSeconds;
+  // With a budget, each kind of work gets its share while the others wait,
+  // so moved nodes are not starved by a steady flow of new keyframes; time a
+  // kind does not use goes to the next ones.
+  const bool unlimited = all || maxWorkSeconds <= 0;
+  const auto withinBudget = [&](double share) {
+    return unlimited || thread_cpu_seconds() - t0 < share * maxWorkSeconds;
   };
+  const bool movedWaiting = !dirty_nodes_.empty();
+  const bool linksWaiting = !pending_links_.empty();
 
   // New nodes, in order (the graph numbers them as they come):
-  while (graph_.node_count() < nodes_.size() && withinBudget()) {
+  const double newShare = (movedWaiting || linksWaiting) ? 1.0 / 3 : 1.0;
+  while (graph_.node_count() < nodes_.size() && withinBudget(newShare)) {
     const auto n = static_cast<uint32_t>(graph_.node_count());
     auto & nd = nodes_[n];
     graph_.add_node(signature_of(nd.kf));
@@ -219,27 +225,11 @@ void PlacePartition::do_work(PlaceUpdateStats & st, double maxWorkSeconds, bool 
     graph_changed_ = true;
   }
 
-  // Links of other keyframes, once a later node is in the graph (their most
-  // similar node is often the next one):
-  std::size_t done = 0;
-  for (; done < pending_links_.size() && withinBudget(); done++) {
-    const uint32_t kf = pending_links_[done];
-    const bool ready = all || (graph_.node_count() > 0 && nodes_[graph_.node_count() - 1].kf > kf);
-    if (!ready) {
-      break;
-    }
-    auto links = graph_.query(signature_of(kf));
-    keep_best(links, params_.partition.max_keyframe_links);
-    keyframes_[kf].links = std::move(links);
-    keyframes_[kf].observations.clear();
-    st.keyframe_links++;
-  }
-  pending_links_.erase(pending_links_.begin(), pending_links_.begin() + done);
-
   // Nodes whose pose moved, in the order they moved:
+  const double movedShare = linksWaiting ? 2.0 / 3 : 1.0;
   std::vector<std::pair<uint32_t, mp2p_icp_filters::KeyframeSignature>> batch;
   std::size_t taken = 0;
-  for (; taken < dirty_nodes_.size() && withinBudget(); taken++) {
+  for (; taken < dirty_nodes_.size() && withinBudget(movedShare); taken++) {
     const uint32_t n = dirty_nodes_[taken];
     auto & nd = nodes_[n];
     batch.emplace_back(n, signature_of(nd.kf));
@@ -255,6 +245,23 @@ void PlacePartition::do_work(PlaceUpdateStats & st, double maxWorkSeconds, bool 
     st.new_signatures += batch.size();
     graph_changed_ = true;
   }
+
+  // Links of other keyframes, once a later node is in the graph (their most
+  // similar node is often the next one):
+  std::size_t done = 0;
+  for (; done < pending_links_.size() && withinBudget(1.0); done++) {
+    const uint32_t kf = pending_links_[done];
+    const bool ready = all || (graph_.node_count() > 0 && nodes_[graph_.node_count() - 1].kf > kf);
+    if (!ready) {
+      break;
+    }
+    auto links = graph_.query(signature_of(kf));
+    keep_best(links, params_.partition.max_keyframe_links);
+    keyframes_[kf].links = std::move(links);
+    keyframes_[kf].observations.clear();
+    st.keyframe_links++;
+  }
+  pending_links_.erase(pending_links_.begin(), pending_links_.begin() + done);
   st.work_seconds += thread_cpu_seconds() - t0;
 }
 
@@ -792,11 +799,8 @@ mp2p_icp_filters::SimplemapPartition PlacePartition::to_simplemap_partition() co
   }
   out.keyframe_links.resize(N);
   out.keyframe_submap.assign(N, 0);
-  std::vector<mrpt::Clock::time_point> stamps;
-  stamps.reserve(N);
   for (std::size_t k = 0; k < N; k++) {
     const auto & kf = keyframes_[k];
-    stamps.push_back(kf.fingerprint_stamp);
     if (kf.node >= 0 && static_cast<std::size_t>(kf.node) < nNodes) {
       auto links = nodeLinks[static_cast<std::size_t>(kf.node)];
       keep_best(links, params_.partition.max_keyframe_links - 1);
@@ -822,7 +826,6 @@ mp2p_icp_filters::SimplemapPartition PlacePartition::to_simplemap_partition() co
       out.keyframe_submap[k] = out.node_submap[best];
     }
   }
-  out.map_fingerprint = mp2p_icp_filters::keyframe_stamps_fingerprint(stamps);
   return out;
 }
 

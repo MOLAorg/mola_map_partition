@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
+# Copyright (C) 2018-2026 Jose Luis Blanco, University of Almeria,
+#                         and individual contributors.
+# SPDX-License-Identifier: GPL-3.0
 """Metrics of a place partition of a keyframe map.
 
-Compares the keyframe labels of a partition file (`sm-cli partition` format, as
-the live module saves it) with another partition (e.g. `sm-cli partition` on the
-final map) and/or with ground-truth labels (one per keyframe, e.g. rooms), and
-summarizes the per-update stats of a run (CPU, label churn).
+Compares the keyframe places of a partition (a CSV from mola-map-partition-replay:
+`keyframe,place,flags`) with another partition (e.g. `sm-cli partition` on the
+final map, `--offline` of the same tool) and/or with ground-truth labels (one per
+keyframe, e.g. rooms), and summarizes the per-update stats of a run (CPU, label
+churn).
 
 Usage:
-  partition_metrics.py --live places.yaml [--offline part.yaml] [--labels gt.csv]
+  partition_metrics.py --live places.csv [--offline offline.csv] [--labels gt.csv]
                        [--stats stats.csv] [--json out.json]
+
+  The places.csv of a live run comes from the simplemap the mapper saved:
+  mola-map-partition-replay OUT --places-from map.simplemap
 
   gt.csv: one line per keyframe, `keyframe_index,label` (labels are any string;
   keyframes labeled `-` are left out).
@@ -19,15 +26,16 @@ import json
 import sys
 from collections import Counter, defaultdict
 
-import yaml
-
-
 def load_partition(path):
+    """Place of each keyframe, by keyframe index (keyframes without a place,
+    e.g. in a live map, are left out)."""
+    labels = {}
+    flags = {}
     with open(path) as f:
-        y = yaml.safe_load(f)
-    labels = [row[0] for row in y["keyframes"]]
-    return {"labels": labels, "ids": y.get("submap_ids"), "flags": y.get("submap_flags"),
-            "submaps": y["submap_count"]}
+        for row in csv.DictReader(f):
+            labels[int(row["keyframe"])] = int(row["place"])
+            flags[int(row["place"])] = int(row["flags"])
+    return {"labels": labels, "flags": list(flags.values()), "submaps": len(flags)}
 
 
 def comb2(n):
@@ -125,16 +133,19 @@ def main():
         out["unclear_places"] = sum(1 for f in live["flags"] if f & 1)
     if args.offline:
         off = load_partition(args.offline)
-        if len(off["labels"]) != len(live["labels"]):
-            sys.exit("The two partitions have different keyframe counts")
-        out["vs_offline"] = compare(live["labels"], off["labels"])
+        keys = sorted(set(live["labels"]) & set(off["labels"]))
+        if not keys:
+            sys.exit("The two partitions have no keyframe in common")
+        out["vs_offline"] = compare([live["labels"][k] for k in keys],
+                                    [off["labels"][k] for k in keys])
+        out["vs_offline"]["keyframes"] = len(keys)
     if args.labels:
         gt = {}
         with open(args.labels) as f:
             for row in csv.reader(f):
                 if len(row) >= 2 and row[0].strip().isdigit() and row[1].strip() != "-":
                     gt[int(row[0])] = row[1].strip()
-        keys = sorted(k for k in gt if k < len(live["labels"]))
+        keys = sorted(k for k in gt if k in live["labels"])
         out["vs_labels"] = compare([live["labels"][k] for k in keys], [gt[k] for k in keys])
         out["vs_labels"]["keyframes"] = len(keys)
     if args.stats:

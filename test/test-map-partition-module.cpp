@@ -22,7 +22,9 @@
 
 #include <chrono>
 #include <iostream>
+#include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 
 #include "synthetic_world.h"
@@ -66,12 +68,61 @@ public:
     }
     return s;
   }
+  bool set_keyframe_metadata(
+    const std::string & key, const std::map<KeyFrameID, mrpt::containers::yaml> & values,
+    bool lastValues) override
+  {
+    std::lock_guard<std::mutex> lck(mtx_);
+    // Contract violations are counted, not thrown (the module catches errors)
+    if (last_ || key.empty()) {
+      violations_++;
+    }
+    if (calls_ == 0 && !values.empty()) {
+      violations_++;  // the key must be registered before any value
+    }
+    calls_++;
+    if (!accept_) {
+      return false;
+    }
+    for (const auto & [id, v] : values) {
+      if (id >= kfs_.size()) {
+        violations_++;
+        continue;
+      }
+      if (v.isNullNode()) {
+        metadata_[id].erase(key);
+      } else {
+        metadata_[id][key] = v;
+      }
+    }
+    last_ = lastValues;
+    return true;
+  }
+  /// The place of each keyframe in its metadata, if any
+  std::vector<std::optional<mp2p_icp_filters::KeyframePlace>> places() const
+  {
+    std::lock_guard<std::mutex> lck(mtx_);
+    std::vector<std::optional<mp2p_icp_filters::KeyframePlace>> out(kfs_.size());
+    for (const auto & [id, entries] : metadata_) {
+      mrpt::containers::yaml md = mrpt::containers::yaml::Map();
+      for (const auto & [k, v] : entries) {
+        md[k] = v;
+      }
+      out.at(id) = mp2p_icp_filters::KeyframePlace::FromMetadata(md);
+    }
+    return out;
+  }
+  bool last_ = false;
+  std::size_t calls_ = 0;
+  std::size_t violations_ = 0;
+  bool accept_ = true;  ///< false: a map that keeps no keyframe metadata
 
 private:
   mutable std::mutex mtx_;
   std::vector<KeyframeInsertRequest> kfs_;
   bool final_ = false;
   std::string map_file_;
+  std::map<KeyFrameID, std::map<std::string, mrpt::containers::yaml>> metadata_;
 };
 
 }  // namespace mmp_test
@@ -82,9 +133,10 @@ namespace
 {
 using mmp_test::FakeMap;
 
-void test_module_end_to_end()
+void test_module_end_to_end(bool mapAccepts)
 {
   auto map = std::make_shared<FakeMap>();
+  map->accept_ = mapAccepts;
   auto mod = std::make_shared<mola::map_partition::MapPartition>();
   mola::MinimalModuleContainer container({map, mod});
 
@@ -107,8 +159,7 @@ params:
   mod->setMinLoggingLevel(mrpt::system::LVL_WARN);
   mod->initialize(cfg);
 
-  std::vector<int> room;
-  const auto kfs = synthetic::three_rooms(&room);
+  const auto kfs = synthetic::three_rooms();
   for (const auto & k : kfs) {
     mola::SharedKeyframeMap::KeyframeInsertRequest req;
     req.timestamp = mrpt::Clock::fromDouble(k.t);
@@ -121,13 +172,35 @@ params:
   map->set_final(mapFile);
   mod->onQuit();
   ASSERT_(mod->finished());
+  ASSERT_EQUAL_(map->violations_, 0UL);
+  if (!mapAccepts) {
+    // It still runs and quits; nothing is stored
+    ASSERT_GE_(map->calls_, 1UL);
+    std::cout << "Module with a map that keeps no metadata: OK\n";
+    mrpt::system::deleteFilesInDirectory(dir, true);
+    return;
+  }
 
-  const std::string places = dir + "/map.places.yaml";
-  ASSERT_FILE_EXISTS_(places);
-  const auto part = mp2p_icp_filters::SimplemapPartition::load_from_file(places);
-  ASSERT_EQUAL_(part.keyframe_count(), kfs.size());
-  ASSERT_EQUAL_(part.submap_count(), 3UL);
-  ASSERT_EQUAL_(part.submap_ids.size(), 3UL);
+  // Every keyframe has its place in the map's keyframe metadata, sent with
+  // the last values: three places, the first rooms closed by the end
+  ASSERT_(map->last_);
+  ASSERT_GT_(map->calls_, 1UL);
+  const auto places = map->places();
+  ASSERT_EQUAL_(places.size(), kfs.size());
+  std::set<uint32_t> ids;
+  std::set<uint32_t> closed;
+  for (const auto & p : places) {
+    ASSERT_(p.has_value());
+    ASSERT_EQUAL_(
+      p->params_hash,
+      mp2p_icp_filters::partition_params_hash(mod->parameters().partition.partition));
+    ids.insert(p->id);
+    if (p->flags & mp2p_icp_filters::SimplemapPartition::SUBMAP_CLOSED) {
+      closed.insert(p->id);
+    }
+  }
+  ASSERT_EQUAL_(ids.size(), 3UL);
+  ASSERT_GE_(closed.size(), 1UL);
   ASSERT_FILE_EXISTS_(stats);
   ASSERT_GT_(mod->average_cpu_share(), 0.0);
   std::cout << "Module end to end: OK (CPU " << 100.0 * mod->average_cpu_share()
@@ -153,7 +226,8 @@ void test_module_without_map()
 int main()
 {
   try {
-    test_module_end_to_end();
+    test_module_end_to_end(true);
+    test_module_end_to_end(false);
     test_module_without_map();
     std::cout << "All tests passed.\n";
     return 0;

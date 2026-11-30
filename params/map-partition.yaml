@@ -36,8 +36,7 @@ params:
   point_size: ${MOLA_MAP_PARTITION_POINT_SIZE|5.0}             # [px] voxels seen by each place
   show_path: ${MOLA_MAP_PARTITION_SHOW_PATH|true}                # keyframe path of each place
   path_width: ${MOLA_MAP_PARTITION_PATH_WIDTH|4.0}               # [px]
-  # Empty: next to the map file of the mapper (<map>.places.yaml), if it saves one. "none": off.
-  output_file: "${MOLA_MAP_PARTITION_OUTPUT|}"
-  final_wait_timeout: ${MOLA_MAP_PARTITION_FINAL_WAIT|900.0}     # [s] wait at the end for the final map
+  # [s] wait at the end for the final map; past it, the places as they are are the last ones
+  final_wait_timeout: ${MOLA_MAP_PARTITION_FINAL_WAIT|900.0}
   stats_file: "${MOLA_MAP_PARTITION_STATS|}"                     # CSV, one line per update
   events_file: "${MOLA_MAP_PARTITION_EVENTS|}"                   # CSV of place events

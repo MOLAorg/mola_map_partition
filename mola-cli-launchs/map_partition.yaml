@@ -9,8 +9,8 @@
 # (mola-cli merges the modules of all the files it is given), or through the
 # dataset launcher `mola-map-partition-dataset <profile> <dataset arguments...>`.
 #
-# The places are drawn in the GUI, if any, and saved next to the mapper map
-# (MOLA_MAPPER_OUTPUT_SIMPLEMAP -> <map>.places.yaml) or to MOLA_MAP_PARTITION_OUTPUT.
+# The places are drawn in the GUI, if any, and saved with the mapper map
+# (MOLA_MAPPER_OUTPUT_SIMPLEMAP): the `place` of each keyframe in its metadata.
 # Settings: params/map-partition.yaml (MOLA_MAP_PARTITION_* variables).
 # =============================================================================
 

@@ -43,10 +43,18 @@ License: GPL-3.0 (see `LICENSE`).
 - **GUI:** one scene object per place through `VizInterface` only (both mola_viz and mola_viz_imgui):
   the voxels its nodes see, in a color that is a fixed function of the place id, closed places
   translucent, unpartitioned ones desaturated, and a label. A "Places" window shows counts and CPU.
-- **Output:** at the end of the run (once the mapper's map is final), `<map>.places.yaml` next to
-  the mapper's `output_simplemap`, in the `sm-cli partition` format: submaps are the places, with
-  `submap_ids` (place ids) and `submap_flags` (1: unpartitioned, 2: closed). `sm-cli level-walls
-  --by-submap <map>.places.yaml` reads it as it is.
+- **Output:** the place of each keyframe goes into the mapper's keyframe metadata
+  (`SharedKeyframeMap::set_keyframe_metadata()`, key `place`: `{id, flags: [unpartitioned,
+  closed], params_hash}`), updated in memory as re-cuts change places, and the mapper writes the
+  values current at its end into each keyframe's metadata comment of its `output_simplemap`, next
+  to the odometry's entries ("MOLA keyframe metadata" in the MOLA docs). The key is registered as
+  soon as the map is found; once the map is final, the work left is done in slices (each one a
+  write that keeps the mapper waiting, outside the CPU budget), then the final cut, sent as the
+  last values (`lastValues`), also if anything fails. If the map is not final within
+  `final_wait_timeout`, the places as they are are sent as the last ones. `params_hash` is
+  mp2p_icp's `partition_params_hash()`: the graph options only, the same as `sm-cli partition`'s
+  with the same graph options, so `sm-cli level-walls <map> --by-submap` (with those options)
+  reads the places without a note.
 
 Nothing is fed back to the mapper or to any estimator.
 
@@ -70,8 +78,12 @@ Settings: `params/map-partition.yaml` (`MOLA_MAP_PARTITION_*` variables). Per-up
 
 Offline, reproducible: `mola-map-partition-replay OUT --simplemap map.simplemap` (keyframes in order,
 final poses) or `--mapper-input mapper_input.bin mapper.yaml` (a recorded mapper input, replayed with
-its pose updates), then `tools/partition_metrics.py` (agreement with `sm-cli partition`, with
-ground-truth labels, CPU and churn).
+its pose updates): `places.csv` (place and flags of each keyframe), `--offline` for `sm-cli
+partition`'s result on the final map (`offline.csv`), `--save-simplemap` for the final map with the
+places in its keyframe metadata. A live run is scored from the simplemap the mapper saved:
+`mola-map-partition-replay OUT --places-from map.simplemap` writes its `places.csv`. Then
+`tools/partition_metrics.py` (agreement with `sm-cli partition`, with ground-truth labels, CPU and
+churn; keyframes are matched by index).
 
 ## Status (v0.1, 2026-11-30)
 

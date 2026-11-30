@@ -251,9 +251,10 @@ public:
   /// Keyframes whose place changed at least once while it was closed (and then reopened)
   [[nodiscard]] std::size_t keyframes_changed_after_closed() const;
 
-  /** The partition as `sm-cli partition` writes it: submaps are the places,
+  /** The partition as `sm-cli partition` makes it: submaps are the places,
    *  numbered by their lowest node, with their ids (submap_ids) and flags
-   *  (unclear, closed). Nodes without a signature yet are left out. */
+   *  (unclear, closed), e.g. for mp2p_icp_filters::write_keyframe_places().
+   *  Nodes without a signature yet are left out. */
   [[nodiscard]] mp2p_icp_filters::SimplemapPartition to_simplemap_partition() const;
 
   /** @} */
@@ -267,7 +268,6 @@ private:
     mrpt::obs::CSensoryFrame observations;  ///< shallow; released when not needed
     mrpt::poses::CPose3D pose;
     mrpt::Clock::time_point stamp;
-    mrpt::Clock::time_point fingerprint_stamp;
     int64_t node = -1;  ///< candidate node index, or -1
     /// Links to nodes (not for nodes), once computed
     std::optional<std::vector<std::pair<uint32_t, double>>> links;

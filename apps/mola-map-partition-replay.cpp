@@ -48,8 +48,11 @@ void usage()
   std::cerr
     << "Usage: mola-map-partition-replay OUTPUT_DIR (--simplemap MAP | --mapper-input LOG "
        "MAPPER_YAML) [options]\n"
+       "       mola-map-partition-replay OUTPUT_DIR --places-from MAP\n"
+       "  The second form only writes OUTPUT_DIR/places.csv from the places stored in the\n"
+       "  keyframe metadata of MAP (e.g. the simplemap of a live run, to score it).\n"
        "  Runs the live place partition over a map as it grows, in data time, and writes\n"
-       "  OUTPUT_DIR/places.yaml (sm-cli partition format), stats.csv (one line per update)\n"
+       "  OUTPUT_DIR/places.csv (keyframe, place id, flags), stats.csv (one line per update)\n"
        "  and events.csv.\n"
        "  --simplemap MAP       keyframes of a simple-map, in order, with their final poses\n"
        "  --mapper-input LOG Y  a recorded mola_mapper input (MOLA_MAPPER_RECORD_INPUT),\n"
@@ -59,10 +62,58 @@ void usage()
        "  --params FILE         partition parameters (the `params` of the module YAML)\n"
        "  --period S            data time between updates [s] (default: 1)\n"
        "  --budget S            CPU time for signatures per update [s] (default: 0, no limit)\n"
-       "  --save-simplemap      also writes OUTPUT_DIR/map.simplemap (the final map)\n"
-       "  --offline             also writes OUTPUT_DIR/offline.yaml: sm-cli partition's result on\n"
+       "  --save-simplemap      also writes OUTPUT_DIR/map.simplemap: the final map, with the\n"
+       "                        place of each keyframe in its metadata\n"
+       "  --offline             also writes OUTPUT_DIR/offline.csv: sm-cli partition's result on\n"
        "                        the final map, with the same parameters\n"
        "  --threads N           threads of the mapper replay (default: 1, bit-exact)\n";
+}
+
+// Keyframe stamp: its first observation with a valid one
+mrpt::Clock::time_point first_stamp(const mrpt::obs::CSensoryFrame & sf)
+{
+  for (const auto & o : sf) {
+    if (o && o->timestamp != mrpt::Clock::time_point()) {
+      return o->timestamp;
+    }
+  }
+  return {};
+}
+
+// One line per keyframe: index, place (submap) id, flags
+void write_places_csv(const mp2p_icp_filters::SimplemapPartition & p, const std::string & file)
+{
+  std::ofstream f(file);
+  ASSERTMSG_(f.is_open(), "Cannot write " + file);
+  f << "keyframe,place,flags\n";
+  for (std::size_t k = 0; k < p.keyframe_count(); k++) {
+    const auto s = p.keyframe_submap[k];
+    f << k << "," << (p.submap_ids.empty() ? s : p.submap_ids.at(s)) << ","
+      << (p.submap_flags.empty() ? 0U : p.submap_flags.at(s)) << "\n";
+  }
+}
+
+// places.csv from the places stored in the keyframe metadata of a simplemap
+int write_stored_places_csv(const std::string & mapFile, const std::string & file)
+{
+  mrpt::maps::CSimpleMap sm;
+  ASSERTMSG_(sm.loadFromFile(mapFile), "Cannot read " + mapFile);
+  std::ofstream f(file);
+  ASSERTMSG_(f.is_open(), "Cannot write " + file);
+  f << "keyframe,place,flags\n";
+  std::size_t without = 0;
+  for (std::size_t k = 0; k < sm.size(); k++) {
+    const auto & sf = sm.get(k).sf;
+    const auto p = sf ? mp2p_icp_filters::KeyframePlace::FromKeyframe(*sf) : std::nullopt;
+    if (!p) {
+      without++;
+      continue;  // scored as unlabeled
+    }
+    f << k << "," << p->id << "," << p->flags << "\n";
+  }
+  std::cout << "Places of " << (sm.size() - without) << " of " << sm.size()
+            << " keyframes written to " << file << "\n";
+  return 0;
 }
 
 struct Stats
@@ -123,6 +174,7 @@ int main(int argc, char ** argv)
     }
     const std::string outDir = argv[1];
     std::string simplemapFile;
+    std::string placesFrom;
     std::string mapperInput;
     std::string mapperYaml;
     std::string paramsFile;
@@ -135,6 +187,8 @@ int main(int argc, char ** argv)
       const std::string a = argv[i];
       if (a == "--simplemap" && i + 1 < argc) {
         simplemapFile = argv[++i];
+      } else if (a == "--places-from" && i + 1 < argc) {
+        placesFrom = argv[++i];
       } else if (a == "--mapper-input" && i + 2 < argc) {
         mapperInput = argv[++i];
         mapperYaml = argv[++i];
@@ -155,12 +209,18 @@ int main(int argc, char ** argv)
         return 1;
       }
     }
-    ASSERTMSG_(
-      simplemapFile.empty() != mapperInput.empty(), "Give one of --simplemap or --mapper-input");
     std::filesystem::create_directories(outDir);
     const auto out = [&](const std::string & name) {
       return mrpt::system::pathJoin({outDir, name});
     };
+    if (!placesFrom.empty()) {
+      ASSERTMSG_(
+        simplemapFile.empty() && mapperInput.empty(),
+        "--places-from goes alone (no --simplemap or --mapper-input)");
+      return write_stored_places_csv(placesFrom, out("places.csv"));
+    }
+    ASSERTMSG_(
+      simplemapFile.empty() != mapperInput.empty(), "Give one of --simplemap or --mapper-input");
 
     PlacePartitionParams params;
     if (!paramsFile.empty()) {
@@ -193,7 +253,7 @@ int main(int argc, char ** argv)
       std::ofstream tum(out("keyframes.tum"));
       for (const auto & [pose, sf, twist] : finalMap) {
         ASSERT_(pose && sf);
-        lastStamp = mp2p_icp_filters::fingerprint_stamp(*sf);
+        lastStamp = first_stamp(*sf);
         const auto p = pose->getMeanVal().asTPose();
         mrpt::math::CQuaternionDouble q;
         pose->getMeanVal().getAsQuaternion(q);
@@ -219,7 +279,7 @@ int main(int argc, char ** argv)
       p["record_input"] = std::string();
       p["output_tum_trajectory"] = out("mapper.tum");
       p["output_loop_closures"] = out("loops.txt");
-      p["output_simplemap"] = saveSimplemap ? out("map.simplemap") : std::string();
+      p["output_simplemap"] = std::string();  // saved below, with the places
       p["output_georeference"] = std::string();
       p["output_graph_input"] = std::string();
       p["output_state_estimator_tum"] = std::string();
@@ -265,7 +325,7 @@ int main(int argc, char ** argv)
       const auto rs = mola::mapper::replay_mapper_input(mapper, mapperInput, opts);
       mapper.finalize();
       ASSERT_(feed());
-      if (offline) {
+      if (offline || saveSimplemap) {
         finalMap = mapper.simple_map();
       }
       std::cout << "Mapper replay: " << rs.keyframes << " keyframes, " << rs.solves << " solves, "
@@ -276,19 +336,22 @@ int main(int argc, char ** argv)
     }
 
     if (offline && !finalMap.empty()) {
-      mp2p_icp_filters::partition_simplemap(finalMap, params.partition)
-        .save_to_file(out("offline.yaml"));
+      write_places_csv(
+        mp2p_icp_filters::partition_simplemap(finalMap, params.partition), out("offline.csv"));
     }
     const auto st = partition.finish(lastStamp);
     stats.add(partition, mrpt::Clock::toDouble(lastStamp), st);
     write_events(events, partition);
-    partition.to_simplemap_partition().save_to_file(out("places.yaml"));
+    const auto live = partition.to_simplemap_partition();
+    write_places_csv(live, out("places.csv"));
     const double wall =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
 
-    if (!simplemapFile.empty() && saveSimplemap) {
-      std::filesystem::copy_file(
-        simplemapFile, out("map.simplemap"), std::filesystem::copy_options::overwrite_existing);
+    if (saveSimplemap && !finalMap.empty()) {
+      // As the module does through the map: the place of each keyframe in its metadata
+      mp2p_icp_filters::write_keyframe_places(
+        finalMap, live, mp2p_icp_filters::partition_params_hash(params.partition));
+      ASSERT_(finalMap.saveToFile(out("map.simplemap")));
     }
 
     // Summary

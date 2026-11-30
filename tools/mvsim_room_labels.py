@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2018-2026 Jose Luis Blanco, University of Almeria,
+#                         and individual contributors.
+# SPDX-License-Identifier: GPL-3.0
 """Ground-truth room labels of the keyframes of a run on an MVSim benchmark world.
 
 The rooms are those of the world generators (doors and walls as built), looked
