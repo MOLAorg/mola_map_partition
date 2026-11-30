@@ -73,6 +73,20 @@ final poses) or `--mapper-input mapper_input.bin mapper.yaml` (a recorded mapper
 its pose updates), then `tools/partition_metrics.py` (agreement with `sm-cli partition`, with
 ground-truth labels, CPU and churn).
 
+## Status (v0.1, 2026-11-30)
+
+Runs live with LIO + smoother + mola_mapper on the MVSim benchmark worlds, Newer College 2021,
+Hilti 2022, GEODE, Oxford Spires and private hand-held / quadruped captures, and in deterministic
+replays of recorded mapper inputs (Husky drives with GNSS, Oxford, MVSim). It uses 0.3-4 % of a
+core on average, the final partition is close to `sm-cli partition` on the final map, paths in the
+open stay one flagged region, and room boundaries with doors are found where co-visibility drops
+(places are coarser than rooms in small, empty apartments). Results and decisions: the MOLA LIO
+research record (`lio/detail/248`).
+
+Known limits: boundaries flicker while a place forms (15-20 % of the label changes are flip-backs);
+on maps whose storeys collapse vertically (an odometry failure) places mix storeys; signatures take
+20-120 MB on typical maps, more with long-range sensors (`overlap_max_range` bounds it).
+
 ## Dependencies
 
 mola_kernel with `SharedKeyframeMap::keyframe_map_snapshot()` (MOLAorg/mola#306), mp2p_icp with the
