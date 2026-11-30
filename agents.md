@@ -3,6 +3,8 @@
 Live place partition of a MOLA keyframe map (mola_mapper). Private repo, GPL-3.0. Use
 clang-format-14 (`scripts/formatter.sh`).
 
+- **Compatibility gates:** when code is gated by a header check, feature macro or version test (`__has_include`, `*_HAS_*`, `MRPT_VERSION >= ...`) only so it builds against dependency versions already released in the active ROS 2 distros, add it to "Compatibility gates" below (gate, dependency, first version with it, date). About once a month, check whether every active (non-EOL) ROS 2 distro ships that version (`ros/rosdistro` `<distro>/distribution.yaml`, then the binary sync); once all do, delete the fallback code and the entry.
+
 ## Layout
 
 ```
@@ -35,3 +37,8 @@ test/                               engine tests (synthetic rooms, a street), mo
   no CPU budget (the replay tool's default).
 - The partition file is mp2p_icp's `SimplemapPartition` format (submaps numbered by lowest node,
   `submap_ids` = place ids, `submap_flags`: 1 unclear, 2 closed).
+
+## Compatibility gates
+
+None. (`MOLA_KERNEL_SHARED_KEYFRAME_MAP_HAS_SNAPSHOT` in `MapPartition.h` is a hard requirement with
+no fallback, not a gate.)
