@@ -337,7 +337,9 @@ void MapPartition::send_places(bool lastValues)
   if (
     !source_->set_keyframe_metadata(mp2p_icp_filters::KEYFRAME_PLACE_KEY, changes, lastValues) &&
     !warned_no_metadata_) {
-    MRPT_LOG_WARN("The map does not keep keyframe metadata: the places will not be saved with it");
+    MRPT_LOG_WARN(
+      "The map did not take the places (it keeps no keyframe metadata, or it was already "
+      "saved): they will not be saved with it");
     warned_no_metadata_ = true;
   }
 }
