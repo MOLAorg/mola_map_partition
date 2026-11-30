@@ -13,7 +13,7 @@ module/include/mola_map_partition/
   PlaceVisualization.h  place colors (fixed per id) and one scene object per place
   MapPartition.h        the MOLA module: worker thread, CPU token bucket, GUI, places to the map
 apps/mola-map-partition-replay.cpp  offline runs: a simplemap, or a recorded mapper input
-mola-cli-launchs/map_partition.yaml the module, next to launch files without it (mola_mapper's have it: MOLA_WITH_MAP_PARTITION)
+mola-cli-launchs/map_partition.yaml the module, next to launch files without it (mola_mapper > 0.1.0 has it: MOLA_WITH_MAP_PARTITION)
 scripts/mola-map-partition-dataset  dataset profiles (as mola-mapper-gui-dataset) + the module
 params/map-partition.yaml           every setting, with MOLA_MAP_PARTITION_* hooks
 tools/partition_metrics.py          ARI/purity vs sm-cli or labels, CPU, churn
