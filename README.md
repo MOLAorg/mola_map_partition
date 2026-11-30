@@ -32,8 +32,11 @@ License: GPL-3.0 (see `LICENSE`).
   later keyframes or corrections bridged): then they join the next cut again. The closed state is
   saved.
 - The cut is mp2p_icp's `spectral_partition()`, warm-started from the previous update, with the
-  **clear-cut test** on (`max_cut_contrast` 0.9): a split must also be clear, its cut at most 0.9 of
-  the median sweep cut on each side; parts with low cuts but none clear are flagged unclear.
+  **clear-cut test** on (`max_cut_contrast` 0.5): a split must also be clear, no edge across it
+  stronger than half the typical strongest edge of a node (across a door or a wall the two sides
+  share little; anywhere along a path in the open they share about as much as neighbors do); parts
+  with low normalized cuts but no clear one are flagged unpartitioned. On the corpus, room and
+  storey boundaries measured 0.23-0.51 and open areas 0.62-1.18; 0.5 is the conservative side.
 - **Budget:** updates are paced by a CPU token bucket: 10 % of one core on average
   (`cpu_budget`), at most 0.5 s per update, up to 5 s saved for bursts (e.g. after a loop closure
   moves many nodes). The mapper's lock is only held by it to copy poses and observation pointers.

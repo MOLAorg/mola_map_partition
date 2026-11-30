@@ -12,7 +12,7 @@ params:
   # A split must also be clear: its cut at most this fraction of the typical cut
   # inside each side. Paths in the open stay one place, flagged as unpartitioned.
   # 0: no test (as sm-cli partition by default).
-  max_cut_contrast: ${MOLA_MAP_PARTITION_MAX_CUT_CONTRAST|0.6}
+  max_cut_contrast: ${MOLA_MAP_PARTITION_MAX_CUT_CONTRAST|0.5}
 
   # --- Live tracking ---
   close_after: ${MOLA_MAP_PARTITION_CLOSE_AFTER|30.0}            # a place closes after [s] without new nodes

@@ -93,7 +93,7 @@ const char * to_string(PlaceEvent::Type t)
 mp2p_icp_filters::SimplemapPartitionParams PlacePartitionParams::default_partition_params()
 {
   mp2p_icp_filters::SimplemapPartitionParams p;
-  p.partition.max_cut_contrast = 0.6;
+  p.partition.max_cut_contrast = 0.5;
   return p;
 }
 
@@ -374,11 +374,19 @@ void PlacePartition::cut(const mrpt::Clock::time_point & now, PlaceUpdateStats &
         }
         const auto mid = nodeBest.begin() + static_cast<std::ptrdiff_t>(nodeBest.size() / 2);
         std::nth_element(nodeBest.begin(), mid, nodeBest.end());
-        if (w > maxContrast * *mid) {
-          for (auto * pl : {&A, &B}) {
-            if (pl->closed) {
-              reopen(*pl);
-            }
+        if (w <= maxContrast * *mid) {
+          continue;
+        }
+        // Once a cut kept the two apart, only a stronger link between them
+        // reopens them again (the cut and this test look at different sets
+        // of nodes, so they may disagree, and must not loop):
+        if (const auto it = audited_.find(key); it != audited_.end() && w <= 1.05 * it->second) {
+          continue;
+        }
+        audited_[key] = w;
+        for (auto * pl : {&A, &B}) {
+          if (pl->closed) {
+            reopen(*pl);
           }
         }
       }
@@ -557,6 +565,13 @@ void PlacePartition::cut(const mrpt::Clock::time_point & now, PlaceUpdateStats &
     pl.unclear = parts[part].unclear;
     pl.closed = false;
     pl.last_seen = std::max(pl.last_seen, seen);
+  }
+  for (auto it = audited_.begin(); it != audited_.end();) {
+    if (!places_.count(it->first.first) || !places_.count(it->first.second)) {
+      it = audited_.erase(it);
+    } else {
+      ++it;
+    }
   }
   st.cut_seconds += thread_cpu_seconds() - t0;
 }

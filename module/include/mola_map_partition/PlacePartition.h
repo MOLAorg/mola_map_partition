@@ -42,7 +42,7 @@ struct PlacePartitionParams
 {
   /** Node sampling, keyframe signatures, the overlap graph and the cut: the
    *  ones of `sm-cli partition` (mp2p_icp). `partition.max_cut_contrast` is
-   *  set by default here (0.6): a path in the open stays one place, flagged as
+   *  set by default here (0.5): a path in the open stays one place, flagged as
    *  unclear, instead of being cut into arbitrary segments. */
   mp2p_icp_filters::SimplemapPartitionParams partition = default_partition_params();
 
@@ -301,6 +301,8 @@ private:
   std::vector<uint32_t> removed_places_;
   std::vector<PlaceEvent> events_;
   mp2p_icp_filters::GraphPartitionWarmStart warm_;
+  /// Pairs of places reopened by the boundary audit, with their strongest link then
+  std::map<std::pair<uint32_t, uint32_t>, double> audited_;
 
   [[nodiscard]] mp2p_icp_filters::KeyframeSignature signature_of(uint32_t kf) const;
   void do_work(PlaceUpdateStats & st, double maxWorkSeconds, bool all);
