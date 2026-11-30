@@ -93,7 +93,7 @@ const char * to_string(PlaceEvent::Type t)
 mp2p_icp_filters::SimplemapPartitionParams PlacePartitionParams::default_partition_params()
 {
   mp2p_icp_filters::SimplemapPartitionParams p;
-  p.partition.max_cut_contrast = 0.9;
+  p.partition.max_cut_contrast = 0.6;
   return p;
 }
 
@@ -295,8 +295,10 @@ void PlacePartition::cut(const mrpt::Clock::time_point & now, PlaceUpdateStats &
   // anything else (a revisit), or when their surroundings changed enough (a
   // correction that brought other nodes onto them):
   bool reopened = false;
+  std::set<uint32_t> reopenedIds;
   {
     const auto reopen = [&](Place & p) {
+      reopenedIds.insert(p.id);
       p.closed = false;
       p.revision++;
       reopened = true;
@@ -365,11 +367,12 @@ void PlacePartition::cut(const mrpt::Clock::time_point & now, PlaceUpdateStats &
 
   // The warm start is kept in graph node ids:
   mp2p_icp_filters::GraphPartitionWarmStart warm;
-  for (const auto & [first, vec] : warm_.vectors) {
+  for (const auto & [key, vec] : warm_.vectors) {
+    const auto [first, depth] = key;
     if (first >= nNodes || local[first] < 0) {
       continue;
     }
-    auto & out = warm.vectors[static_cast<uint32_t>(local[first])];
+    auto & out = warm.vectors[{static_cast<uint32_t>(local[first]), depth}];
     for (const auto & [node, value] : vec) {
       if (node < nNodes && local[node] >= 0) {
         out.emplace_back(static_cast<uint32_t>(local[node]), value);
@@ -380,8 +383,8 @@ void PlacePartition::cut(const mrpt::Clock::time_point & now, PlaceUpdateStats &
   const auto labels = mp2p_icp_filters::spectral_partition(
     active.size(), edges, params_.partition.partition, nullptr, &parts, &warm);
   warm_.vectors.clear();
-  for (const auto & [first, vec] : warm.vectors) {
-    auto & out = warm_.vectors[active[first]];
+  for (const auto & [key, vec] : warm.vectors) {
+    auto & out = warm_.vectors[{active[key.first], key.second}];
     for (const auto & [node, value] : vec) {
       out.emplace_back(active[node], value);
     }
@@ -413,16 +416,28 @@ void PlacePartition::cut(const mrpt::Clock::time_point & now, PlaceUpdateStats &
     }
     return std::get<2>(a) < std::get<2>(b);
   });
+  // A part keeps an earlier id if they share enough nodes. Places that were
+  // closed before this cut go first, so their keyframes keep their id when
+  // the region the robot is in turns out to be the same place:
+  const auto eligible = [&](const auto & pr) {
+    const auto & [ov, part, id] = pr;
+    const double smaller = static_cast<double>(std::min(partSize[part], prevSize.at(id)));
+    return static_cast<double>(ov) >= params_.min_match_fraction * smaller;
+  };
   std::vector<uint32_t> partId(nParts, NO_PLACE);
   std::set<uint32_t> usedIds;
-  for (const auto & [ov, part, id] : pairs) {
-    if (partId[part] != NO_PLACE || usedIds.count(id)) {
-      continue;
-    }
-    const double smaller = static_cast<double>(std::min(partSize[part], prevSize.at(id)));
-    if (static_cast<double>(ov) >= params_.min_match_fraction * smaller) {
-      partId[part] = id;
-      usedIds.insert(id);
+  for (const bool closedPass : {true, false}) {
+    for (const auto & pr : pairs) {
+      const auto & [ov, part, id] = pr;
+      if (
+        partId[part] != NO_PLACE || usedIds.count(id) ||
+        (reopenedIds.count(id) > 0) != closedPass) {
+        continue;
+      }
+      if (eligible(pr)) {
+        partId[part] = id;
+        usedIds.insert(id);
+      }
     }
   }
   for (std::size_t part = 0; part < nParts; part++) {
@@ -531,7 +546,8 @@ uint32_t PlacePartition::keyframe_place_of(std::size_t kf) const
 }
 
 void PlacePartition::update_keyframe_places(
-  PlaceUpdateStats & st, const std::vector<bool> & wasClosedByKf)
+  PlaceUpdateStats & st, const std::vector<bool> & wasClosedByKf,
+  const mrpt::Clock::time_point & now)
 {
   const std::size_t N = keyframes_.size();
   std::vector<uint32_t> out(N, NO_PLACE);
@@ -565,14 +581,26 @@ void PlacePartition::update_keyframe_places(
     if (out[k] == kf_place_[k]) {
       continue;
     }
-    if (kf_place_[k] != NO_PLACE) {
+    if (kf_place_[k] == NO_PLACE) {
+      const double delay = mrpt::Clock::toDouble(now) - mrpt::Clock::toDouble(keyframes_[k].stamp);
+      st.newly_placed++;
+      st.placement_delay_mean += delay;
+      st.placement_delay_max = std::max(st.placement_delay_max, delay);
+    } else {
       st.keyframe_label_changes++;
+      if (out[k] == keyframes_[k].previous_place) {
+        st.keyframe_flip_backs++;
+      }
+      keyframes_[k].previous_place = kf_place_[k];
       if (k < wasClosedByKf.size() && wasClosedByKf[k]) {
         st.closed_keyframe_label_changes++;
         keyframes_[k].changed_after_closed = true;
       }
     }
     kf_place_[k] = out[k];
+  }
+  if (st.newly_placed > 0) {
+    st.placement_delay_mean /= static_cast<double>(st.newly_placed);
   }
 }
 
@@ -588,7 +616,7 @@ PlaceUpdateStats PlacePartition::update(const mrpt::Clock::time_point & now, dou
   do_work(st, maxWorkSeconds, false);
   cut(now, st);
   close_stale(now);
-  update_keyframe_places(st, wasClosed);
+  update_keyframe_places(st, wasClosed, now);
   st.pending = pending();
   return st;
 }
@@ -604,7 +632,7 @@ PlaceUpdateStats PlacePartition::finish(const mrpt::Clock::time_point & now)
   do_work(st, 0, true);
   cut(now, st);
   close_stale(now);
-  update_keyframe_places(st, wasClosed);
+  update_keyframe_places(st, wasClosed, now);
   st.pending = pending();
   return st;
 }

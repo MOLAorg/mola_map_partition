@@ -21,8 +21,9 @@ License: GPL-3.0 (see `LICENSE`).
 - `PlacePartition` (the engine, no MOLA module dependencies) computes the signatures of new nodes,
   recomputes them for nodes whose pose moved more than 0.15 m or 1 deg, links the other keyframes to
   their most similar nodes, then cuts the **active** part of the graph (open places and new nodes)
-  and matches the new parts to the earlier places by shared nodes (greedy, largest overlap first, at
-  least half of the smaller one), so ids survive. Events: created, split, merged, closed, reopened.
+  and matches the new parts to the earlier places by shared nodes (greedy, places that were closed
+  first, then largest overlap, at least half of the smaller one), so ids survive, and a revisited
+  place keeps its id when the region the robot is in turns out to be the same place. Events: created, split, merged, closed, reopened.
 - A place **closes** when no node has joined it for 30 s of data time. Closed places are never
   changed, unless a new node sees them more than anything else (a revisit) or their normalized cut
   against the rest of the graph grew by 0.05 above the threshold since they closed (a correction

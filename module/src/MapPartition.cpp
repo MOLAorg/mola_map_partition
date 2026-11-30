@@ -112,7 +112,8 @@ void MapPartition::initialize(const mrpt::containers::yaml & cfg)
     ASSERTMSG_(stats_.is_open(), "Cannot write stats_file: " + params_.stats_file);
     stats_ << "wall_time,data_time,keyframes,nodes,pending,places,open,closed,unclear,"
               "active_nodes,new_nodes,new_signatures,links,cut,reopened,node_changes,"
-              "kf_changes,closed_kf_changes,work_ms,cut_ms,viz_ms,snapshot_ms,update_ms\n";
+              "kf_changes,closed_kf_changes,flip_backs,placed,place_delay_mean,place_delay_max,"
+              "work_ms,cut_ms,viz_ms,snapshot_ms,update_ms\n";
   }
   if (!params_.events_file.empty()) {
     events_.open(params_.events_file);
@@ -240,14 +241,16 @@ void MapPartition::write_stats(
   }
   if (stats_.is_open()) {
     stats_ << mrpt::format(
-      "%.3f,%.3f,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d,%zu,%zu,%zu,%zu,%.3f,%.3f,%.3f,"
-      "%.3f,%.3f\n",
+      "%.3f,%.3f,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d,%zu,%zu,%zu,%zu,%zu,%zu,%.3f,%.3f,%"
+      ".3f,%.3f,"
+      "%.3f,%.3f,%.3f\n",
       wall_seconds(), mrpt::Clock::toDouble(last_stamp_), partition_->keyframe_count(),
       partition_->node_count(), st.pending, partition_->places().size(), open, closed, unclear,
       st.active_nodes, st.new_nodes, st.new_signatures, st.keyframe_links, st.cut ? 1 : 0,
       st.reopened, st.node_label_changes, st.keyframe_label_changes,
-      st.closed_keyframe_label_changes, 1e3 * st.work_seconds, 1e3 * st.cut_seconds, 1e3 * vizCpu,
-      1e3 * snapshotCpu, 1e3 * updateCpu);
+      st.closed_keyframe_label_changes, st.keyframe_flip_backs, st.newly_placed,
+      st.placement_delay_mean, st.placement_delay_max, 1e3 * st.work_seconds, 1e3 * st.cut_seconds,
+      1e3 * vizCpu, 1e3 * snapshotCpu, 1e3 * updateCpu);
     stats_.flush();
   }
   for (const auto & e : partition_->take_events()) {

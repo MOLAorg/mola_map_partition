@@ -42,7 +42,7 @@ struct PlacePartitionParams
 {
   /** Node sampling, keyframe signatures, the overlap graph and the cut: the
    *  ones of `sm-cli partition` (mp2p_icp). `partition.max_cut_contrast` is
-   *  set by default here (0.9): a path in the open stays one place, flagged as
+   *  set by default here (0.6): a path in the open stays one place, flagged as
    *  unclear, instead of being cut into arbitrary segments. */
   mp2p_icp_filters::SimplemapPartitionParams partition = default_partition_params();
 
@@ -62,7 +62,8 @@ struct PlacePartitionParams
   double resignature_angle_deg = 1.0;
 
   /** A part of a new cut keeps the id of an earlier place if they share at
-   *  least this fraction of the nodes of the smaller of the two. */
+   *  least this fraction of the nodes of the smaller of the two (places that
+   *  were closed before the cut first, then by shared nodes). */
   double min_match_fraction = 0.5;
 
   /** Link every keyframe that is not a node to its most similar nodes, as
@@ -137,6 +138,13 @@ struct PlaceUpdateStats
   std::size_t keyframe_label_changes = 0;  ///< keyframes whose place changed
   /// Of them, keyframes whose place had been closed (and reopened here)
   std::size_t closed_keyframe_label_changes = 0;
+  /// Of them, keyframes back to the place they had before their previous change
+  std::size_t keyframe_flip_backs = 0;
+  /// Keyframes that got their first place in this update, and the data time
+  /// since their arrival [s] (mean and max)
+  std::size_t newly_placed = 0;
+  double placement_delay_mean = 0;
+  double placement_delay_max = 0;
   double work_seconds = 0;  ///< CPU time [s] in signatures and links
   double cut_seconds = 0;   ///< CPU time [s] in the cut and the tracking
 };
@@ -257,6 +265,8 @@ private:
     /// Links to nodes (not for nodes), once computed
     std::optional<std::vector<std::pair<uint32_t, double>>> links;
     bool changed_after_closed = false;
+    /// Place before the last change of its place
+    uint32_t previous_place = NO_PLACE;
   };
   struct Node
   {
@@ -289,7 +299,9 @@ private:
   void do_work(PlaceUpdateStats & st, double maxWorkSeconds, bool all);
   void cut(const mrpt::Clock::time_point & now, PlaceUpdateStats & st);
   void close_stale(const mrpt::Clock::time_point & now);
-  void update_keyframe_places(PlaceUpdateStats & st, const std::vector<bool> & wasClosed);
+  void update_keyframe_places(
+    PlaceUpdateStats & st, const std::vector<bool> & wasClosed,
+    const mrpt::Clock::time_point & now);
   /// Normalized cut of each place against the rest of the graph
   [[nodiscard]] std::map<uint32_t, double> place_ncuts() const;
   [[nodiscard]] uint32_t keyframe_place_of(std::size_t kf) const;

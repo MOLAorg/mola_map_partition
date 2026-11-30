@@ -19,6 +19,7 @@
 #include <mola_yaml/yaml_helpers.h>
 #include <mrpt/core/exceptions.h>
 #include <mrpt/maps/CSimpleMap.h>
+#include <mrpt/math/CQuaternion.h>
 #include <mrpt/system/filesystem.h>
 
 #if defined(MOLA_MAP_PARTITION_HAS_MAPPER)
@@ -59,6 +60,8 @@ void usage()
        "  --period S            data time between updates [s] (default: 1)\n"
        "  --budget S            CPU time for signatures per update [s] (default: 0, no limit)\n"
        "  --save-simplemap      also writes OUTPUT_DIR/map.simplemap (the final map)\n"
+       "  --offline             also writes OUTPUT_DIR/offline.yaml: sm-cli partition's result on\n"
+       "                        the final map, with the same parameters\n"
        "  --threads N           threads of the mapper replay (default: 1, bit-exact)\n";
 }
 
@@ -74,7 +77,7 @@ struct Stats
     ASSERTMSG_(file.is_open(), "Cannot write " + f);
     file << "data_time,keyframes,nodes,pending,places,open,closed,unclear,active_nodes,"
             "new_nodes,new_signatures,links,cut,reopened,node_changes,kf_changes,"
-            "closed_kf_changes,work_ms,cut_ms\n";
+            "closed_kf_changes,flip_backs,placed,place_delay_mean,place_delay_max,work_ms,cut_ms\n";
   }
   void add(const PlacePartition & p, double t, const PlaceUpdateStats & st)
   {
@@ -90,11 +93,13 @@ struct Stats
     cpuPerUpdate.push_back(cpu);
     updates++;
     file << mrpt::format(
-      "%.3f,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d,%zu,%zu,%zu,%zu,%.3f,%.3f\n", t,
-      p.keyframe_count(), p.node_count(), st.pending, p.places().size(), open, closed, unclear,
+      "%.3f,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d,%zu,%zu,%zu,%zu,%zu,%zu,%.3f,%.3f,%.3f,%"
+      ".3f\n",
+      t, p.keyframe_count(), p.node_count(), st.pending, p.places().size(), open, closed, unclear,
       st.active_nodes, st.new_nodes, st.new_signatures, st.keyframe_links, st.cut ? 1 : 0,
       st.reopened, st.node_label_changes, st.keyframe_label_changes,
-      st.closed_keyframe_label_changes, 1e3 * st.work_seconds, 1e3 * st.cut_seconds);
+      st.closed_keyframe_label_changes, st.keyframe_flip_backs, st.newly_placed,
+      st.placement_delay_mean, st.placement_delay_max, 1e3 * st.work_seconds, 1e3 * st.cut_seconds);
   }
 };
 
@@ -124,6 +129,7 @@ int main(int argc, char ** argv)
     double period = 1.0;
     double budget = 0;
     bool saveSimplemap = false;
+    bool offline = false;
     int threads = 1;
     for (int i = 2; i < argc; i++) {
       const std::string a = argv[i];
@@ -140,6 +146,8 @@ int main(int argc, char ** argv)
         budget = std::stod(argv[++i]);
       } else if (a == "--save-simplemap") {
         saveSimplemap = true;
+      } else if (a == "--offline") {
+        offline = true;
       } else if (a == "--threads" && i + 1 < argc) {
         threads = std::max(1, std::stoi(argv[++i]));
       } else {
@@ -181,9 +189,17 @@ int main(int argc, char ** argv)
 
     if (!simplemapFile.empty()) {
       ASSERTMSG_(finalMap.loadFromFile(simplemapFile), "Cannot read " + simplemapFile);
+      // Keyframe times and poses (e.g. to look up ground truth labels):
+      std::ofstream tum(out("keyframes.tum"));
       for (const auto & [pose, sf, twist] : finalMap) {
         ASSERT_(pose && sf);
         lastStamp = mp2p_icp_filters::fingerprint_stamp(*sf);
+        const auto p = pose->getMeanVal().asTPose();
+        mrpt::math::CQuaternionDouble q;
+        pose->getMeanVal().getAsQuaternion(q);
+        tum << mrpt::format(
+          "%.6f %.6f %.6f %.6f %.9f %.9f %.9f %.9f\n", mrpt::Clock::toDouble(lastStamp), p.x, p.y,
+          p.z, q.x(), q.y(), q.z(), q.r());
         partition.add_keyframe(*sf, pose->getMeanVal(), lastStamp);
         maybeUpdate(lastStamp);
       }
@@ -249,6 +265,9 @@ int main(int argc, char ** argv)
       const auto rs = mola::mapper::replay_mapper_input(mapper, mapperInput, opts);
       mapper.finalize();
       ASSERT_(feed());
+      if (offline) {
+        finalMap = mapper.simple_map();
+      }
       std::cout << "Mapper replay: " << rs.keyframes << " keyframes, " << rs.solves << " solves, "
                 << mapper.loop_closure_count() << " loops\n";
 #else
@@ -256,6 +275,10 @@ int main(int argc, char ** argv)
 #endif
     }
 
+    if (offline && !finalMap.empty()) {
+      mp2p_icp_filters::partition_simplemap(finalMap, params.partition)
+        .save_to_file(out("offline.yaml"));
+    }
     const auto st = partition.finish(lastStamp);
     stats.add(partition, mrpt::Clock::toDouble(lastStamp), st);
     write_events(events, partition);
