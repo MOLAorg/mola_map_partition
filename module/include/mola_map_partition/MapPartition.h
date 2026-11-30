@@ -28,11 +28,15 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
-#if !defined(MOLA_KERNEL_SHARED_KEYFRAME_MAP_HAS_SNAPSHOT)
-#error "mola_map_partition needs a mola_kernel with SharedKeyframeMap::keyframe_map_snapshot()"
+#if !defined(MOLA_KERNEL_SHARED_KEYFRAME_MAP_HAS_SNAPSHOT) || \
+  !defined(MOLA_KERNEL_SHARED_KEYFRAME_MAP_HAS_METADATA)
+#error \
+  "mola_map_partition needs a mola_kernel with SharedKeyframeMap::keyframe_map_snapshot() and set_keyframe_metadata()"
 #endif
 
 namespace mola
@@ -46,9 +50,12 @@ namespace mola::map_partition
  *  the map through `SharedKeyframeMap::keyframe_map_snapshot()`, and in a
  *  thread of its own, about once per `update_period`, takes the new keyframes
  *  and the current poses, updates a PlacePartition within a CPU budget, draws
- *  the places through VizInterface (one stable color per place id) and, when
- *  the map is final, saves the partition next to it (the `sm-cli partition`
- *  file format, with the place ids and flags).
+ *  the places through VizInterface (one stable color per place id), and keeps
+ *  the place of each keyframe in the map's keyframe metadata
+ *  (`SharedKeyframeMap::set_keyframe_metadata()`, key `place`: id, flags and
+ *  a hash of the partition parameters), changed as re-cuts change places. The
+ *  map saves the values current at its end: the final ones, sent once the map
+ *  is final.
  *
  *  It never calls into the map with locks of its own held, and the map only
  *  holds its lock to copy, so it does not block the mapper. Nothing is fed
@@ -87,9 +94,6 @@ public:
     /// Draw the places, if there is a visualizer
     bool show_places = true;
 
-    /** Where to save the partition at the end. Empty: next to the map file of
-     *  the map module, if it has one (`<map>.places.yaml`). "none": nowhere. */
-    std::string output_file;
     /// Wait at most this long [s] at the end for the map to be final
     double final_wait_timeout = 900.0;
 
@@ -103,7 +107,7 @@ public:
    * @{ */
   void initialize(const mrpt::containers::yaml & cfg) override;
   void spinOnce() override;
-  /// Waits for the map to be final (bounded), then saves the partition.
+  /// Waits for the map to be final (bounded), then sends the final places.
   void onQuit() override;
   /** @} */
 
@@ -112,7 +116,7 @@ public:
   /// Average CPU share of one core spent so far by the updates
   [[nodiscard]] double average_cpu_share() const;
 
-  /// Whether the final partition was saved (or the end was reached without a map)
+  /// Whether the final places were sent (or the end was reached without a map)
   [[nodiscard]] bool finished() const { return finished_.load(); }
 
 private:
@@ -144,13 +148,21 @@ private:
   mrpt::Clock::time_point last_stamp_;  ///< newest keyframe time (data time)
   uint64_t last_revision_ = std::numeric_limits<uint64_t>::max();
   double last_cpu_ = 0;  ///< CPU of the last update [s]
+  /// Place of each keyframe as last sent to the map's keyframe metadata
+  std::vector<std::optional<mp2p_icp_filters::KeyframePlace>> sent_;
+  uint32_t params_hash_ = 0;
+  bool warned_no_metadata_ = false;
 
   void worker_loop();
   bool find_source();
   /** One update: new keyframes and poses from the map, then the partition
    *  within `cpuSlice` [s] of work. Returns false if the map gave nothing. */
-  bool step(double cpuSlice, bool * mapIsFinal, std::string * mapFile);
-  void finish_and_save(const std::string & mapFile);
+  bool step(double cpuSlice, bool * mapIsFinal);
+  /// The last update, and the final places sent to the map
+  void finish();
+  /** Sends the keyframes whose place changed since the last call to the
+   *  map's keyframe metadata. */
+  void send_places(bool lastValues);
   void draw_places(bool redrawAll);
   void gui_initialize();
   void write_stats(

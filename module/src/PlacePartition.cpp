@@ -148,7 +148,6 @@ void PlacePartition::add_keyframe(
   k.observations = observations;
   k.pose = pose;
   k.stamp = stamp;
-  k.fingerprint_stamp = mp2p_icp_filters::fingerprint_stamp(observations);
 
   const bool isNode =
     nodes_.empty() ||
@@ -792,11 +791,8 @@ mp2p_icp_filters::SimplemapPartition PlacePartition::to_simplemap_partition() co
   }
   out.keyframe_links.resize(N);
   out.keyframe_submap.assign(N, 0);
-  std::vector<mrpt::Clock::time_point> stamps;
-  stamps.reserve(N);
   for (std::size_t k = 0; k < N; k++) {
     const auto & kf = keyframes_[k];
-    stamps.push_back(kf.fingerprint_stamp);
     if (kf.node >= 0 && static_cast<std::size_t>(kf.node) < nNodes) {
       auto links = nodeLinks[static_cast<std::size_t>(kf.node)];
       keep_best(links, params_.partition.max_keyframe_links - 1);
@@ -822,7 +818,6 @@ mp2p_icp_filters::SimplemapPartition PlacePartition::to_simplemap_partition() co
       out.keyframe_submap[k] = out.node_submap[best];
     }
   }
-  out.map_fingerprint = mp2p_icp_filters::keyframe_stamps_fingerprint(stamps);
   return out;
 }
 

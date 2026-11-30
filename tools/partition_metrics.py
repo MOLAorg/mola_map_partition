@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Metrics of a place partition of a keyframe map.
 
-Compares the keyframe labels of a partition file (`sm-cli partition` format, as
-the live module saves it) with another partition (e.g. `sm-cli partition` on the
-final map) and/or with ground-truth labels (one per keyframe, e.g. rooms), and
-summarizes the per-update stats of a run (CPU, label churn).
+Compares the keyframe places of a partition (a CSV from mola-map-partition-replay:
+`keyframe,place,flags`) with another partition (e.g. `sm-cli partition` on the
+final map, `--offline` of the same tool) and/or with ground-truth labels (one per
+keyframe, e.g. rooms), and summarizes the per-update stats of a run (CPU, label
+churn).
 
 Usage:
-  partition_metrics.py --live places.yaml [--offline part.yaml] [--labels gt.csv]
+  partition_metrics.py --live places.csv [--offline offline.csv] [--labels gt.csv]
                        [--stats stats.csv] [--json out.json]
 
   gt.csv: one line per keyframe, `keyframe_index,label` (labels are any string;
@@ -19,15 +20,14 @@ import json
 import sys
 from collections import Counter, defaultdict
 
-import yaml
-
-
 def load_partition(path):
+    labels = []
+    flags = {}
     with open(path) as f:
-        y = yaml.safe_load(f)
-    labels = [row[0] for row in y["keyframes"]]
-    return {"labels": labels, "ids": y.get("submap_ids"), "flags": y.get("submap_flags"),
-            "submaps": y["submap_count"]}
+        for row in csv.DictReader(f):
+            labels.append(int(row["place"]))
+            flags[int(row["place"])] = int(row["flags"])
+    return {"labels": labels, "flags": list(flags.values()), "submaps": len(flags)}
 
 
 def comb2(n):

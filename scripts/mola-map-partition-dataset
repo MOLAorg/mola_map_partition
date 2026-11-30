@@ -7,7 +7,7 @@
 #
 # Any MOLA_* variable set by the caller wins, e.g. MOLA_WITH_GUI=false
 # MOLA_QUIT_ON_DATASET_END=true for a headless run, MOLA_MAPPER_OUTPUT_SIMPLEMAP=map.simplemap
-# (the places are then saved to map.places.yaml), MOLA_MAP_PARTITION_STATS=stats.csv.
+# (the places are then saved in it, in each keyframe's metadata), MOLA_MAP_PARTITION_STATS=stats.csv.
 set -euo pipefail
 
 if [ "$#" -lt 1 ]; then

@@ -20,7 +20,6 @@
 #include <mola_map_partition/MapPartition.h>
 #include <mrpt/core/exceptions.h>
 #include <mrpt/core/format.h>
-#include <mrpt/system/filesystem.h>
 
 #include <chrono>
 #include <ctime>
@@ -95,7 +94,6 @@ void MapPartition::initialize(const mrpt::containers::yaml & cfg)
   get("max_saved_cpu", params_.max_saved_cpu);
   get("map_module", params_.map_module);
   get("show_places", params_.show_places);
-  get("output_file", params_.output_file);
   get("final_wait_timeout", params_.final_wait_timeout);
   get("stats_file", params_.stats_file);
   get("events_file", params_.events_file);
@@ -108,6 +106,7 @@ void MapPartition::initialize(const mrpt::containers::yaml & cfg)
   ASSERT_GT_(params_.cpu_budget, 0.0);
 
   partition_ = std::make_unique<PlacePartition>(params_.partition);
+  params_hash_ = mp2p_icp_filters::partition_params_hash(params_.partition.partition);
 
   if (!params_.stats_file.empty()) {
     stats_.open(params_.stats_file);
@@ -270,7 +269,7 @@ void MapPartition::write_stats(
   }
 }
 
-bool MapPartition::step(double cpuSlice, bool * mapIsFinal, std::string * mapFile)
+bool MapPartition::step(double cpuSlice, bool * mapIsFinal)
 {
   const double t0 = thread_cpu_seconds();
   const auto snap = source_->keyframe_map_snapshot(partition_->keyframe_count());
@@ -278,7 +277,6 @@ bool MapPartition::step(double cpuSlice, bool * mapIsFinal, std::string * mapFil
     return false;
   }
   *mapIsFinal = snap->is_final;
-  *mapFile = snap->map_file;
   const std::size_t n0 = partition_->keyframe_count();
   for (std::size_t i = 0; i < snap->observations.size(); i++) {
     const std::size_t id = snap->first_id + i;
@@ -295,6 +293,7 @@ bool MapPartition::step(double cpuSlice, bool * mapIsFinal, std::string * mapFil
   const double t1 = thread_cpu_seconds();
 
   const auto st = partition_->update(last_stamp_, std::max(1e-4, cpuSlice - (t1 - t0)));
+  send_places(false);
   const double t2 = thread_cpu_seconds();
   draw_places(false);
   const double t3 = thread_cpu_seconds();
@@ -306,18 +305,52 @@ bool MapPartition::step(double cpuSlice, bool * mapIsFinal, std::string * mapFil
   return true;
 }
 
-void MapPartition::finish_and_save(const std::string & mapFile)
+void MapPartition::send_places(bool lastValues)
+{
+  const auto & kfPlace = partition_->keyframe_places();
+  const auto & places = partition_->places();
+  sent_.resize(kfPlace.size());
+  std::map<SharedKeyframeMap::KeyFrameID, mrpt::containers::yaml> changes;
+  for (std::size_t k = 0; k < kfPlace.size(); k++) {
+    std::optional<mp2p_icp_filters::KeyframePlace> now;
+    if (const auto it = places.find(kfPlace[k]); it != places.end()) {
+      mp2p_icp_filters::KeyframePlace p;
+      p.id = kfPlace[k];
+      p.flags = (it->second.unclear ? mp2p_icp_filters::SimplemapPartition::SUBMAP_UNCLEAR : 0U) |
+                (it->second.closed ? mp2p_icp_filters::SimplemapPartition::SUBMAP_CLOSED : 0U);
+      p.params_hash = params_hash_;
+      now = p;
+    }
+    const auto & before = sent_[k];
+    const bool same = before.has_value() == now.has_value() &&
+                      (!now || (before->id == now->id && before->flags == now->flags));
+    if (same) {
+      continue;
+    }
+    // A null value removes the place of a keyframe that lost it
+    changes[k] = now ? now->to_yaml() : mrpt::containers::yaml();
+    sent_[k] = now;
+  }
+  if (changes.empty() && !lastValues) {
+    return;
+  }
+  if (
+    !source_->set_keyframe_metadata(mp2p_icp_filters::KEYFRAME_PLACE_KEY, changes, lastValues) &&
+    !warned_no_metadata_) {
+    MRPT_LOG_WARN("The map does not keep keyframe metadata: the places will not be saved with it");
+    warned_no_metadata_ = true;
+  }
+}
+
+void MapPartition::finish()
 {
   const double t0 = thread_cpu_seconds();
   const auto st = partition_->finish(last_stamp_);
+  send_places(true);
   draw_places(false);
   const double used = thread_cpu_seconds() - t0;
   write_stats(st, used, 0, 0);
 
-  std::string out = params_.output_file;
-  if (out.empty() && !mapFile.empty()) {
-    out = mrpt::system::fileNameChangeExtension(mapFile, "places.yaml");
-  }
   std::size_t unclear = 0;
   for (const auto & [id, p] : partition_->places()) {
     unclear += p.unclear ? 1 : 0;
@@ -329,15 +362,6 @@ void MapPartition::finish_and_save(const std::string & mapFile)
                         << mrpt::format("%.1f%%", 100.0 * average_cpu_share())
                         << " of a core on average; " << partition_->keyframes_changed_after_closed()
                         << " keyframes changed place after it closed");
-  if (out.empty() || out == "none" || partition_->keyframe_count() == 0) {
-    return;
-  }
-  try {
-    partition_->to_simplemap_partition().save_to_file(out);
-    MRPT_LOG_INFO_STREAM("Places saved to: " << out);
-  } catch (const std::exception & e) {
-    MRPT_LOG_ERROR_STREAM("Could not save the places to " << out << ": " << e.what());
-  }
 }
 
 void MapPartition::worker_loop()
@@ -346,7 +370,6 @@ void MapPartition::worker_loop()
   double lastWall = wall_seconds();
   bool warnedNoSnapshot = false;
   std::optional<double> finishingSince;
-  std::string mapFile;
 
   while (!stop_) {
     {
@@ -382,13 +405,13 @@ void MapPartition::worker_loop()
       bool mapIsFinal = false;
       if (tokens > 0 || finishing_) {
         const double slice = std::min(tokens, params_.max_update_cpu);
-        if (!step(slice, &mapIsFinal, &mapFile)) {
+        if (!step(slice, &mapIsFinal)) {
           continue;
         }
         tokens -= last_cpu_;
       }
       if (mapIsFinal) {
-        finish_and_save(mapFile);
+        finish();
         break;
       }
       if (finishing_) {
@@ -396,8 +419,8 @@ void MapPartition::worker_loop()
           finishingSince = now;
         }
         if (now - *finishingSince > params_.final_wait_timeout) {
-          MRPT_LOG_WARN("The map did not become final in time: saving the partition as it is");
-          finish_and_save(mapFile);
+          MRPT_LOG_WARN("The map did not become final in time: sending the places as they are");
+          finish();
           break;
         }
       }

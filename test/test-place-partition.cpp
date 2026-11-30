@@ -122,18 +122,20 @@ void test_rooms_live()
   ASSERT_EQUAL_(live.submap_count(), offline.submap_count());
   ASSERT_(live.keyframe_submap == offline.keyframe_submap);
   ASSERT_(live.node_keyframe == offline.node_keyframe);
-  ASSERT_EQUAL_(live.map_fingerprint, mp2p_icp_filters::simplemap_fingerprint(sm));
   ASSERT_EQUAL_(live.submap_ids.size(), live.submap_count());
   ASSERT_EQUAL_(live.submap_ids[live.keyframe_submap[0]], idA);
 
-  // File round trip, with ids and flags:
-  const auto file = mrpt::system::getTempFileName() + ".places.yaml";
-  live.save_to_file(file);
-  const auto back = mp2p_icp_filters::SimplemapPartition::load_from_file(file);
-  ASSERT_(back.keyframe_submap == live.keyframe_submap);
-  ASSERT_(back.submap_ids == live.submap_ids);
-  ASSERT_(back.submap_flags == live.submap_flags);
-  mrpt::system::deleteFile(file);
+  // Stored in the keyframe metadata and read back, with ids and flags:
+  auto withPlaces = sm;
+  mp2p_icp_filters::write_keyframe_places(withPlaces, live, 1234);
+  const auto back = mp2p_icp_filters::simplemap_partition_from_places(withPlaces, offlineParams);
+  ASSERT_EQUAL_(back.keyframe_count(), live.keyframe_count());
+  for (std::size_t k = 0; k < live.keyframe_count(); k++) {
+    ASSERT_EQUAL_(
+      back.submap_ids[back.keyframe_submap[k]], live.submap_ids[live.keyframe_submap[k]]);
+    ASSERT_EQUAL_(
+      back.submap_flags[back.keyframe_submap[k]], live.submap_flags[live.keyframe_submap[k]]);
+  }
   std::cout << "Rooms, live: OK (" << pp.places().size() << " places, " << pp.node_count()
             << " nodes)\n";
 }
