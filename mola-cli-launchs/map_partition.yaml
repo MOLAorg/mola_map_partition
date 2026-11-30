@@ -2,12 +2,15 @@
 # The live place partition (mola::map_partition::MapPartition), to be loaded
 # NEXT TO a launch file with a mola_mapper, e.g.:
 #
-#   mola-cli \
-#     $(ros2 pkg prefix mola_mapper)/share/mola_mapper/mola-cli-launchs/lio_smoother_mapper_from_rosbag2.yaml \
+#   mola-cli my_mapper_launch.yaml \
 #     $(ros2 pkg prefix mola_map_partition)/share/mola_map_partition/mola-cli-launchs/map_partition.yaml
 #
 # (mola-cli merges the modules of all the files it is given), or through the
 # dataset launcher `mola-map-partition-dataset <profile> <dataset arguments...>`.
+# The mola_mapper launch files newer than 0.1.0 already have this block, off by
+# default: run them with MOLA_WITH_MAP_PARTITION=true instead of adding this
+# file (with that variable set, both blocks would load: a duplicated `name`
+# error). With mola_mapper 0.1.0, add this file.
 #
 # The places are drawn in the GUI, if any, and saved with the mapper map
 # (MOLA_MAPPER_OUTPUT_SIMPLEMAP): the `place` of each keyframe in its metadata.

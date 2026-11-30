@@ -7,8 +7,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
-# A private repository spends the minutes of the organization: two stable
-# distributions only, and one run per branch at a time.
+# Two stable distributions for now, and one run per branch at a time.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

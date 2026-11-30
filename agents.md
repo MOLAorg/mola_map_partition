@@ -1,6 +1,6 @@
 # mola_map_partition - AI agent context guide
 
-Live place partition of a MOLA keyframe map (mola_mapper). Private repo, GPL-3.0. Use
+Live place partition of a MOLA keyframe map (mola_mapper). Public repo, GPL-3.0. Use
 clang-format-14 (`scripts/formatter.sh`).
 
 - **Compatibility gates:** when code is gated by a header check, feature macro or version test (`__has_include`, `*_HAS_*`, `MRPT_VERSION >= ...`) only so it builds against dependency versions already released in the active ROS 2 distros, add it to "Compatibility gates" below (gate, dependency, first version with it, date). About once a month, check whether every active (non-EOL) ROS 2 distro ships that version (`ros/rosdistro` `<distro>/distribution.yaml`, then the binary sync); once all do, delete the fallback code and the entry.
@@ -13,7 +13,7 @@ module/include/mola_map_partition/
   PlaceVisualization.h  place colors (fixed per id) and one scene object per place
   MapPartition.h        the MOLA module: worker thread, CPU token bucket, GUI, places to the map
 apps/mola-map-partition-replay.cpp  offline runs: a simplemap, or a recorded mapper input
-mola-cli-launchs/map_partition.yaml the module, to load next to a mapper launch file
+mola-cli-launchs/map_partition.yaml the module, next to launch files without it (mola_mapper > 0.1.0 has it: MOLA_WITH_MAP_PARTITION)
 scripts/mola-map-partition-dataset  dataset profiles (as mola-mapper-gui-dataset) + the module
 params/map-partition.yaml           every setting, with MOLA_MAP_PARTITION_* hooks
 tools/partition_metrics.py          ARI/purity vs sm-cli or labels, CPU, churn
