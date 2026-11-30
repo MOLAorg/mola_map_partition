@@ -55,8 +55,8 @@ struct PlacePartitionParams
    *  brought other nodes onto it. Otherwise closed places are never changed. */
   double reopen_ncut_increase = 0.05;
 
-  /** Closed places also join the cut again when their boundary with another
-   *  place is no longer a clear cut by the test of the cut itself
+  /** Two closed places also join the cut again when their boundary is no
+   *  longer a clear cut by the test of the cut itself
    *  (`partition.partition.max_cut_contrast`), e.g. two regions apart only
    *  because of a gap in the data that later keyframes or corrections
    *  bridged. */

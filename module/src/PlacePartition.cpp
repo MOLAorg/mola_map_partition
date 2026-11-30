@@ -355,8 +355,10 @@ void PlacePartition::cut(const mrpt::Clock::time_point & now, PlaceUpdateStats &
       for (const auto & [key, w] : crossing) {
         auto & A = places_.at(key.first);
         auto & B = places_.at(key.second);
-        if (!A.closed && !B.closed) {
-          continue;  // both in the cut anyway
+        if (!A.closed || !B.closed) {
+          // An open place is in the cut anyway, and a closed one next to it
+          // rejoins on a revisit (above): only two frozen places are audited
+          continue;
         }
         // The typical strongest edge of a node of the two, within the two:
         std::vector<double> nodeBest;
