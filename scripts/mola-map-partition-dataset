@@ -1,0 +1,70 @@
+#!/bin/bash
+# LIO + state estimator + mola_mapper + the live place partition, on a dataset
+# with a profile in mola_lidar_odometry (as mola-mapper-gui-dataset, plus the
+# place partition module).
+#
+# Usage: mola-map-partition-dataset <profile> <dataset arguments...>
+#
+# Any MOLA_* variable set by the caller wins, e.g. MOLA_WITH_GUI=false
+# MOLA_QUIT_ON_DATASET_END=true for a headless run, MOLA_MAPPER_OUTPUT_SIMPLEMAP=map.simplemap
+# (the places are then saved to map.places.yaml), MOLA_MAP_PARTITION_STATS=stats.csv.
+set -euo pipefail
+
+if [ "$#" -lt 1 ]; then
+  echo "Usage: $(basename "$0") <profile> <dataset arguments...>" >&2
+  exit 1
+fi
+profile=$1
+shift
+
+find_share() {
+  local pkg=$1 p
+  IFS=: read -r -a prefixes <<< "${AMENT_PREFIX_PATH:-}"
+  for p in "${prefixes[@]}"; do
+    if [ -d "$p/share/$pkg" ]; then
+      echo "$p/share/$pkg"
+      return 0
+    fi
+  done
+  return 1
+}
+
+lo_share=$(find_share mola_lidar_odometry) || {
+  echo "Error: mola_lidar_odometry was not found (is its workspace sourced?)." >&2
+  exit 1
+}
+mapper_share=$(find_share mola_mapper) || {
+  echo "Error: mola_mapper was not found (is its workspace sourced?)." >&2
+  exit 1
+}
+own_share=$(find_share mola_map_partition) || {
+  echo "Error: mola_map_partition was not found (is its workspace sourced?)." >&2
+  exit 1
+}
+# shellcheck source=/dev/null
+source "$lo_share/scripts-lib/dataset-profile.sh"
+
+# The mapper launch files run the smoother; chosen before the profile, so its
+# smoother defaults apply:
+smoother=mola::state_estimation_smoother::StateEstimationSmoother
+: "${MOLA_STATE_ESTIMATOR:=$smoother}"
+export MOLA_STATE_ESTIMATOR
+
+MOLA_LO_MODE=gui
+mola_lo_load_profile "$profile" "$@" || exit $?
+mola_lo_use_smoother || exit $?
+if [ "$MOLA_STATE_ESTIMATOR" != "$smoother" ]; then
+  echo "Error: the mola_mapper launch files need the smoother as state estimator, not '$MOLA_STATE_ESTIMATOR'." >&2
+  exit 1
+fi
+
+input=${MOLA_LO_LAUNCH_FILE#lidar_odometry_from_}
+launch="$mapper_share/mola-cli-launchs/lio_smoother_mapper_from_$input"
+if [ ! -f "$launch" ]; then
+  echo "Error: no mola_mapper launch file for the input of profile '$profile' ($launch)." >&2
+  exit 1
+fi
+
+MOLA_ODOMETRY_PIPELINE_YAML=$(mola_lo_pipeline_yaml)
+export MOLA_ODOMETRY_PIPELINE_YAML
+exec mola-cli "$launch" "$own_share/mola-cli-launchs/map_partition.yaml" "${MOLA_LO_EXTRA_ARGS[@]}"

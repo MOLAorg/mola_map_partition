@@ -1,0 +1,415 @@
+/*               _
+ _ __ ___   ___ | | __ _
+| '_ ` _ \ / _ \| |/ _` | Modular Optimization framework for
+| | | | | | (_) | | (_| | Localization and mApping (MOLA)
+|_| |_| |_|\___/|_|\__,_| https://github.com/MOLAorg/mola
+ Copyright (C) 2018-2026 Jose Luis Blanco, University of Almeria,
+                         and individual contributors.
+ SPDX-License-Identifier: GPL-3.0
+ See LICENSE for full license information.
+*/
+/**
+ * @file   MapPartition.cpp
+ * @brief  MOLA module: live place partition of the keyframes of a central map.
+ * @author Jose Luis Blanco Claraco
+ * @date   Nov 30, 2026
+ */
+
+#include <mola_kernel/GuiWidgetDescription.h>
+#include <mola_kernel/interfaces/VizInterface.h>
+#include <mola_map_partition/MapPartition.h>
+#include <mrpt/core/exceptions.h>
+#include <mrpt/core/format.h>
+#include <mrpt/system/filesystem.h>
+
+#include <chrono>
+#include <ctime>
+
+namespace mola::map_partition
+{
+IMPLEMENTS_MRPT_OBJECT(MapPartition, mola::ExecutableBase, mola::map_partition)
+
+namespace
+{
+double thread_cpu_seconds()
+{
+  timespec ts{};
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+  return static_cast<double>(ts.tv_sec) + 1e-9 * static_cast<double>(ts.tv_nsec);
+}
+
+double wall_seconds()
+{
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+const char * PLACE_OBJECT_PREFIX = "map_partition/place_";
+
+}  // namespace
+
+struct MapPartition::Gui
+{
+  mola::gui::LiveString::Ptr lbPlaces = std::make_shared<mola::gui::LiveString>(" ");
+  mola::gui::LiveString::Ptr lbGraph = std::make_shared<mola::gui::LiveString>(" ");
+  mola::gui::LiveString::Ptr lbCpu = std::make_shared<mola::gui::LiveString>(" ");
+  std::atomic_bool show{true};
+  std::atomic_bool show_labels{true};
+  std::atomic_bool style_changed{false};
+  bool window_created = false;
+  /// Revision of each place as drawn, and whether its object is visible
+  std::map<uint32_t, uint64_t> drawn;
+};
+
+MapPartition::MapPartition()
+{
+  this->setLoggerName("MapPartition");
+  ExecutableBase::setModuleInstanceName("MapPartition");
+}
+
+MapPartition::~MapPartition()
+{
+  stop_ = true;
+  wakeup_cv_.notify_all();
+  if (worker_.joinable()) {
+    worker_.join();
+  }
+}
+
+void MapPartition::initialize(const mrpt::containers::yaml & cfg)
+{
+  MRPT_START
+  params_ = Parameters();
+  mrpt::containers::yaml c = mrpt::containers::yaml::Map();
+  if (cfg.has("params")) {
+    c = mrpt::containers::yaml(cfg["params"]);
+  }
+  params_.partition.load_from_yaml(c);
+  const auto get = [&](const char * name, auto & v) {
+    if (c.has(name)) {
+      v = c[name].as<std::decay_t<decltype(v)>>();
+    }
+  };
+  get("update_period", params_.update_period);
+  get("cpu_budget", params_.cpu_budget);
+  get("max_update_cpu", params_.max_update_cpu);
+  get("max_saved_cpu", params_.max_saved_cpu);
+  get("map_module", params_.map_module);
+  get("show_places", params_.show_places);
+  get("output_file", params_.output_file);
+  get("final_wait_timeout", params_.final_wait_timeout);
+  get("stats_file", params_.stats_file);
+  get("events_file", params_.events_file);
+  get("point_size", params_.visualization.point_size);
+  get("show_labels", params_.visualization.show_labels);
+  get("label_height", params_.visualization.label_height);
+  ASSERT_GT_(params_.update_period, 0.0);
+  ASSERT_GT_(params_.cpu_budget, 0.0);
+
+  partition_ = std::make_unique<PlacePartition>(params_.partition);
+
+  if (!params_.stats_file.empty()) {
+    stats_.open(params_.stats_file);
+    ASSERTMSG_(stats_.is_open(), "Cannot write stats_file: " + params_.stats_file);
+    stats_ << "wall_time,data_time,keyframes,nodes,pending,places,open,closed,unclear,"
+              "active_nodes,new_nodes,new_signatures,links,cut,reopened,node_changes,"
+              "kf_changes,closed_kf_changes,work_ms,cut_ms,viz_ms,snapshot_ms,update_ms\n";
+  }
+  if (!params_.events_file.empty()) {
+    events_.open(params_.events_file);
+    ASSERTMSG_(events_.is_open(), "Cannot write events_file: " + params_.events_file);
+    events_ << "wall_time,data_time,event,place,other,nodes\n";
+  }
+
+  worker_ = std::thread([this] { worker_loop(); });
+  MRPT_END
+}
+
+void MapPartition::spinOnce() {}
+
+bool MapPartition::find_source()
+{
+  for (const auto & m : findService<mola::SharedKeyframeMap>()) {
+    if (!params_.map_module.empty() && m->getModuleInstanceName() != params_.map_module) {
+      continue;
+    }
+    auto map = std::dynamic_pointer_cast<mola::SharedKeyframeMap>(m);
+    if (map && map->keyframe_map_snapshot(0)) {
+      source_ = map;
+      MRPT_LOG_INFO_STREAM("Partitioning the keyframes of '" << m->getModuleInstanceName() << "'");
+      return true;
+    }
+  }
+  return false;
+}
+
+void MapPartition::gui_initialize()
+{
+  if (!params_.show_places) {
+    return;
+  }
+  const auto mods = findService<mola::VizInterface>();
+  if (mods.empty()) {
+    return;
+  }
+  visualizer_ = std::dynamic_pointer_cast<mola::VizInterface>(mods.front());
+  if (!visualizer_) {
+    return;
+  }
+  gui_ = std::make_shared<Gui>();
+  gui_->show_labels = params_.visualization.show_labels;
+}
+
+double MapPartition::average_cpu_share() const
+{
+  const double span = last_update_wall_.load() - first_update_wall_.load();
+  return span > 0 ? cpu_used_.load() / span : 0.0;
+}
+
+void MapPartition::draw_places(bool redrawAll)
+{
+  if (!visualizer_ || !gui_) {
+    return;
+  }
+  auto & g = *gui_;
+  if (!g.window_created) {
+    using namespace mola::gui;
+    WindowDescription desc;
+    desc.title = "Places";
+    desc.position = {360, 700};
+    desc.size = {320, 0};
+    Tab tab;
+    tab.title = "Places";
+    tab.widgets.emplace_back(Label{g.lbPlaces});
+    tab.widgets.emplace_back(Label{g.lbGraph});
+    tab.widgets.emplace_back(Label{g.lbCpu});
+    tab.widgets.emplace_back(Separator{});
+    auto gp = gui_;
+    tab.widgets.emplace_back(CheckBox{"Show places", g.show.load(), [gp](bool v) {
+                                        gp->show = v;
+                                        gp->style_changed = true;
+                                      }});
+    tab.widgets.emplace_back(CheckBox{"Place labels", g.show_labels.load(), [gp](bool v) {
+                                        gp->show_labels = v;
+                                        gp->style_changed = true;
+                                      }});
+    desc.tabs.emplace_back(std::move(tab));
+    visualizer_->create_subwindow_from_description(desc);
+    g.window_created = true;
+  }
+  redrawAll = redrawAll || g.style_changed.exchange(false);
+
+  auto vp = params_.visualization;
+  vp.show_labels = g.show_labels;
+  const auto & places = partition_->places();
+  for (const auto id : partition_->take_removed_places()) {
+    visualizer_->update_3d_object(
+      PLACE_OBJECT_PREFIX + std::to_string(id), mrpt::viz::CSetOfObjects::Create());
+    g.drawn.erase(id);
+  }
+  for (const auto & [id, place] : places) {
+    const auto it = g.drawn.find(id);
+    if (!redrawAll && it != g.drawn.end() && it->second == place.revision) {
+      continue;
+    }
+    auto obj =
+      g.show ? build_place_object(*partition_, place, vp) : mrpt::viz::CSetOfObjects::Create();
+    visualizer_->update_3d_object(PLACE_OBJECT_PREFIX + std::to_string(id), obj);
+    g.drawn[id] = place.revision;
+  }
+}
+
+void MapPartition::write_stats(
+  const PlaceUpdateStats & st, double updateCpu, double snapshotCpu, double vizCpu)
+{
+  std::size_t open = 0;
+  std::size_t closed = 0;
+  std::size_t unclear = 0;
+  for (const auto & [id, p] : partition_->places()) {
+    (p.closed ? closed : open)++;
+    unclear += p.unclear ? 1 : 0;
+  }
+  if (gui_) {
+    gui_->lbPlaces->set(mrpt::format(
+      "Places: %zu (%zu open, %zu closed, %zu unpartitioned)", partition_->places().size(), open,
+      closed, unclear));
+    gui_->lbGraph->set(mrpt::format(
+      "Keyframes: %zu, nodes: %zu, pending: %zu", partition_->keyframe_count(),
+      partition_->node_count(), st.pending));
+    gui_->lbCpu->set(mrpt::format(
+      "CPU: %.1f%% of a core (last update %.0f ms)", 100.0 * average_cpu_share(), 1e3 * updateCpu));
+  }
+  if (stats_.is_open()) {
+    stats_ << mrpt::format(
+      "%.3f,%.3f,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%d,%zu,%zu,%zu,%zu,%.3f,%.3f,%.3f,"
+      "%.3f,%.3f\n",
+      wall_seconds(), mrpt::Clock::toDouble(last_stamp_), partition_->keyframe_count(),
+      partition_->node_count(), st.pending, partition_->places().size(), open, closed, unclear,
+      st.active_nodes, st.new_nodes, st.new_signatures, st.keyframe_links, st.cut ? 1 : 0,
+      st.reopened, st.node_label_changes, st.keyframe_label_changes,
+      st.closed_keyframe_label_changes, 1e3 * st.work_seconds, 1e3 * st.cut_seconds, 1e3 * vizCpu,
+      1e3 * snapshotCpu, 1e3 * updateCpu);
+    stats_.flush();
+  }
+  for (const auto & e : partition_->take_events()) {
+    MRPT_LOG_DEBUG_FMT(
+      "Place %u %s (other: %d, %zu nodes)", e.place, to_string(e.type),
+      e.other == NO_PLACE ? -1 : static_cast<int>(e.other), e.nodes);
+    if (events_.is_open()) {
+      events_ << mrpt::format(
+        "%.3f,%.3f,%s,%u,%d,%zu\n", wall_seconds(), mrpt::Clock::toDouble(e.t), to_string(e.type),
+        e.place, e.other == NO_PLACE ? -1 : static_cast<int>(e.other), e.nodes);
+    }
+  }
+  if (events_.is_open()) {
+    events_.flush();
+  }
+}
+
+bool MapPartition::step(double cpuSlice, bool * mapIsFinal, std::string * mapFile)
+{
+  const double t0 = thread_cpu_seconds();
+  const auto snap = source_->keyframe_map_snapshot(partition_->keyframe_count());
+  if (!snap) {
+    return false;
+  }
+  *mapIsFinal = snap->is_final;
+  *mapFile = snap->map_file;
+  const std::size_t n0 = partition_->keyframe_count();
+  for (std::size_t i = 0; i < snap->observations.size(); i++) {
+    const std::size_t id = snap->first_id + i;
+    ASSERT_EQUAL_(id, partition_->keyframe_count());
+    partition_->add_keyframe(snap->observations[i], snap->poses.at(id), snap->timestamps.at(id));
+  }
+  if (snap->poses_revision != last_revision_ || partition_->keyframe_count() != n0) {
+    partition_->set_poses(snap->poses);
+    last_revision_ = snap->poses_revision;
+  }
+  if (!snap->timestamps.empty()) {
+    last_stamp_ = snap->timestamps.back();
+  }
+  const double t1 = thread_cpu_seconds();
+
+  const auto st = partition_->update(last_stamp_, std::max(1e-4, cpuSlice - (t1 - t0)));
+  const double t2 = thread_cpu_seconds();
+  draw_places(false);
+  const double t3 = thread_cpu_seconds();
+  const double used = t3 - t0;
+  cpu_used_ = cpu_used_.load() + used;
+  last_update_wall_ = wall_seconds();
+  last_cpu_ = used;
+  write_stats(st, used, t1 - t0, t3 - t2);
+  return true;
+}
+
+void MapPartition::finish_and_save(const std::string & mapFile)
+{
+  const double t0 = thread_cpu_seconds();
+  const auto st = partition_->finish(last_stamp_);
+  draw_places(false);
+  const double used = thread_cpu_seconds() - t0;
+  write_stats(st, used, 0, 0);
+
+  std::string out = params_.output_file;
+  if (out.empty() && !mapFile.empty()) {
+    out = mrpt::system::fileNameChangeExtension(mapFile, "places.yaml");
+  }
+  std::size_t unclear = 0;
+  for (const auto & [id, p] : partition_->places()) {
+    unclear += p.unclear ? 1 : 0;
+  }
+  MRPT_LOG_INFO_STREAM(
+    "Final partition: " << partition_->places().size() << " places (" << unclear
+                        << " unpartitioned), " << partition_->keyframe_count() << " keyframes, "
+                        << partition_->node_count() << " nodes; CPU "
+                        << mrpt::format("%.1f%%", 100.0 * average_cpu_share())
+                        << " of a core on average; " << partition_->keyframes_changed_after_closed()
+                        << " keyframes changed place after it closed");
+  if (out.empty() || out == "none" || partition_->keyframe_count() == 0) {
+    return;
+  }
+  try {
+    partition_->to_simplemap_partition().save_to_file(out);
+    MRPT_LOG_INFO_STREAM("Places saved to: " << out);
+  } catch (const std::exception & e) {
+    MRPT_LOG_ERROR_STREAM("Could not save the places to " << out << ": " << e.what());
+  }
+}
+
+void MapPartition::worker_loop()
+{
+  double tokens = std::min(1.0, params_.max_saved_cpu);
+  double lastWall = wall_seconds();
+  bool warnedNoSnapshot = false;
+  std::optional<double> finishingSince;
+  std::string mapFile;
+
+  while (!stop_) {
+    {
+      std::unique_lock<std::mutex> lk(wakeup_mtx_);
+      const double period =
+        finishing_ ? std::min(0.25, params_.update_period) : params_.update_period;
+      wakeup_cv_.wait_for(
+        lk, std::chrono::duration<double>(period), [this] { return stop_.load(); });
+    }
+    if (stop_) {
+      break;
+    }
+    try {
+      if (!source_) {
+        if (!find_source()) {
+          if (!warnedNoSnapshot) {
+            MRPT_LOG_WARN("No central map with read access (SharedKeyframeMap) yet: waiting");
+            warnedNoSnapshot = true;
+          }
+          if (finishing_) {
+            break;
+          }
+          continue;
+        }
+        gui_initialize();
+        first_update_wall_ = wall_seconds();
+      }
+
+      // CPU budget: saved at cpu_budget per second of wall time, up to max_saved_cpu
+      const double now = wall_seconds();
+      tokens = std::min(params_.max_saved_cpu, tokens + params_.cpu_budget * (now - lastWall));
+      lastWall = now;
+      bool mapIsFinal = false;
+      if (tokens > 0 || finishing_) {
+        const double slice = std::min(tokens, params_.max_update_cpu);
+        if (!step(slice, &mapIsFinal, &mapFile)) {
+          continue;
+        }
+        tokens -= last_cpu_;
+      }
+      if (mapIsFinal) {
+        finish_and_save(mapFile);
+        break;
+      }
+      if (finishing_) {
+        if (!finishingSince) {
+          finishingSince = now;
+        }
+        if (now - *finishingSince > params_.final_wait_timeout) {
+          MRPT_LOG_WARN("The map did not become final in time: saving the partition as it is");
+          finish_and_save(mapFile);
+          break;
+        }
+      }
+    } catch (const std::exception & e) {
+      MRPT_LOG_ERROR_STREAM("Update failed: " << mrpt::exception_to_str(e));
+    }
+  }
+  finished_ = true;
+}
+
+void MapPartition::onQuit()
+{
+  finishing_ = true;
+  wakeup_cv_.notify_all();
+  if (worker_.joinable()) {
+    worker_.join();
+  }
+}
+
+}  // namespace mola::map_partition

@@ -1,0 +1,17 @@
+# MOLA dependencies this package must build FROM SOURCE, imported by CI into a
+# directory beside the workspace (see .github/workflows/build-ros.yml):
+#
+#   mola (mola_kernel): SharedKeyframeMap::keyframe_map_snapshot(), MOLAorg/mola#306.
+#   mp2p_icp (mp2p_icp_core): signature updates, warm-started cuts and the clear-cut
+#     test of the partitions, MOLAorg/mp2p_icp#174.
+#
+# Switch both to develop once those PRs are merged, and drop them once released.
+repositories:
+  mola:
+    type: git
+    url: https://github.com/MOLAorg/mola.git
+    version: feat/keyframe-map-snapshot
+  mp2p_icp:
+    type: git
+    url: https://github.com/MOLAorg/mp2p_icp.git
+    version: feat/live-partition-api

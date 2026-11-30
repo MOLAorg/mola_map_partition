@@ -1,0 +1,23 @@
+# =============================================================================
+# The live place partition (mola::map_partition::MapPartition), to be loaded
+# NEXT TO a launch file with a mola_mapper, e.g.:
+#
+#   mola-cli \
+#     $(ros2 pkg prefix mola_mapper)/share/mola_mapper/mola-cli-launchs/lio_smoother_mapper_from_rosbag2.yaml \
+#     $(ros2 pkg prefix mola_map_partition)/share/mola_map_partition/mola-cli-launchs/map_partition.yaml
+#
+# (mola-cli merges the modules of all the files it is given), or through the
+# dataset launcher `mola-map-partition-dataset <profile> <dataset arguments...>`.
+#
+# The places are drawn in the GUI, if any, and saved next to the mapper map
+# (MOLA_MAPPER_OUTPUT_SIMPLEMAP -> <map>.places.yaml) or to MOLA_MAP_PARTITION_OUTPUT.
+# Settings: params/map-partition.yaml (MOLA_MAP_PARTITION_* variables).
+# =============================================================================
+
+modules:
+  - name: map_partition
+    type: mola::map_partition::MapPartition
+    enabled: ${MOLA_WITH_MAP_PARTITION|true}
+    verbosity_level: "${MOLA_VERBOSITY_MAP_PARTITION|INFO}"
+    execution_rate: 1 # Hz (updates run in a thread of their own)
+    params: "${MOLA_MAP_PARTITION_YAML|../params/map-partition.yaml}"

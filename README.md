@@ -1,0 +1,73 @@
+# mola_map_partition
+
+Live partition of a MOLA keyframe map into **places**: groups of keyframes that observe the same part
+of the world, whenever they were visited. It follows the keyframes of a `mola_mapper` as they arrive
+and as loop closures or GNSS move them, keeps one id per place as the map grows, draws the places in
+the MOLA GUI and saves the place ids with the map, so offline tools reuse the same partition.
+
+A place is a co-visibility place of `sm-cli partition` (mp2p_icp): keyframes sampled every 2 m (or
+30 deg) are graph nodes, each node is a set of oriented 0.5 m voxels in the map frame, two nodes are
+as similar as the voxels they share (Jaccard), and the graph is split by recursive normalized cuts.
+No storeys, no room detection: where co-visibility has no clear boundary (a street, a field, a lap
+around a block), the region stays **one place, flagged as unpartitioned**.
+
+License: GPL-3.0 (see `LICENSE`).
+
+## How it works
+
+- `mola::map_partition::MapPartition` (MOLA module) finds the central map through the optional read
+  access of `mola::SharedKeyframeMap` (`keyframe_map_snapshot()`, implemented by `mola_mapper`), and
+  in a thread of its own, about once per second, takes the new keyframes and the current poses.
+- `PlacePartition` (the engine, no MOLA module dependencies) computes the signatures of new nodes,
+  recomputes them for nodes whose pose moved more than 0.15 m or 1 deg, links the other keyframes to
+  their most similar nodes, then cuts the **active** part of the graph (open places and new nodes)
+  and matches the new parts to the earlier places by shared nodes (greedy, largest overlap first, at
+  least half of the smaller one), so ids survive. Events: created, split, merged, closed, reopened.
+- A place **closes** when no node has joined it for 30 s of data time. Closed places are never
+  changed, unless a new node sees them more than anything else (a revisit) or their normalized cut
+  against the rest of the graph grew by 0.05 above the threshold since they closed (a correction
+  that brought other nodes onto them): then they join the next cut again. The closed state is saved.
+- The cut is mp2p_icp's `spectral_partition()`, warm-started from the previous update, with the
+  **clear-cut test** on (`max_cut_contrast` 0.9): a split must also be clear, its cut at most 0.9 of
+  the median sweep cut on each side; parts with low cuts but none clear are flagged unclear.
+- **Budget:** updates are paced by a CPU token bucket: 10 % of one core on average
+  (`cpu_budget`), at most 0.5 s per update, up to 5 s saved for bursts (e.g. after a loop closure
+  moves many nodes). The mapper's lock is only held by it to copy poses and observation pointers.
+- **GUI:** one scene object per place through `VizInterface` only (both mola_viz and mola_viz_imgui):
+  the voxels its nodes see, in a color that is a fixed function of the place id, closed places
+  translucent, unpartitioned ones desaturated, and a label. A "Places" window shows counts and CPU.
+- **Output:** at the end of the run (once the mapper's map is final), `<map>.places.yaml` next to
+  the mapper's `output_simplemap`, in the `sm-cli partition` format: submaps are the places, with
+  `submap_ids` (place ids) and `submap_flags` (1: unpartitioned, 2: closed). `sm-cli level-walls
+  --by-submap <map>.places.yaml` reads it as it is.
+
+Nothing is fed back to the mapper or to any estimator.
+
+## Usage
+
+Next to any mapper launch file (mola-cli merges the modules of all its files):
+
+```bash
+mola-cli $(ros2 pkg prefix mola_mapper)/share/mola_mapper/mola-cli-launchs/lio_smoother_mapper_from_rosbag2.yaml \
+         $(ros2 pkg prefix mola_map_partition)/share/mola_map_partition/mola-cli-launchs/map_partition.yaml
+```
+
+or on a dataset with a mola_lidar_odometry profile (as `mola-mapper-gui-dataset`):
+
+```bash
+MOLA_MAPPER_OUTPUT_SIMPLEMAP=map.simplemap mola-map-partition-dataset rosbag2 /path/to/bag
+```
+
+Settings: `params/map-partition.yaml` (`MOLA_MAP_PARTITION_*` variables). Per-update stats
+(`MOLA_MAP_PARTITION_STATS=stats.csv`) and place events (`MOLA_MAP_PARTITION_EVENTS`).
+
+Offline, reproducible: `mola-map-partition-replay OUT --simplemap map.simplemap` (keyframes in order,
+final poses) or `--mapper-input mapper_input.bin mapper.yaml` (a recorded mapper input, replayed with
+its pose updates), then `tools/partition_metrics.py` (agreement with `sm-cli partition`, with
+ground-truth labels, CPU and churn).
+
+## Dependencies
+
+mola_kernel with `SharedKeyframeMap::keyframe_map_snapshot()` (MOLAorg/mola#306), mp2p_icp with the
+live partition API (MOLAorg/mp2p_icp#174) and, at run time, a mola_mapper that implements the
+snapshot (MOLAorg/mola_mapper#41). `dependencies.repos` lists the branches CI builds from source.

@@ -1,0 +1,40 @@
+# Parameters of mola::map_partition::MapPartition (the live place partition).
+# Every setting has a MOLA_MAP_PARTITION_* environment variable.
+params:
+  # --- Places (same meaning and defaults as `sm-cli partition`, mp2p_icp) ---
+  sample_distance: ${MOLA_MAP_PARTITION_SAMPLE_DISTANCE|2.0}     # graph nodes every [m]
+  sample_angle_deg: ${MOLA_MAP_PARTITION_SAMPLE_ANGLE|30.0}      # ... or every [deg] of rotation
+  decimation_voxel: ${MOLA_MAP_PARTITION_DECIMATION|0.1}         # keyframe points first [m]
+  overlap_voxel: ${MOLA_MAP_PARTITION_OVERLAP_VOXEL|0.5}         # shared content voxels [m]
+  overlap_max_range: ${MOLA_MAP_PARTITION_OVERLAP_MAX_RANGE|0}   # [m] (0: all points)
+  max_ncut: ${MOLA_MAP_PARTITION_MAX_NCUT|0.2}                   # split only below this normalized cut
+  min_place_nodes: ${MOLA_MAP_PARTITION_MIN_PLACE_NODES|5}       # fewest nodes on each side of a split
+  # A split must also be clear: its cut at most this fraction of the typical cut
+  # inside each side. Paths in the open stay one place, flagged as unpartitioned.
+  # 0: no test (as sm-cli partition by default).
+  max_cut_contrast: ${MOLA_MAP_PARTITION_MAX_CUT_CONTRAST|0.9}
+
+  # --- Live tracking ---
+  close_after: ${MOLA_MAP_PARTITION_CLOSE_AFTER|30.0}            # a place closes after [s] without new nodes
+  reopen_ncut_increase: ${MOLA_MAP_PARTITION_REOPEN_NCUT|0.05}   # closed places rejoin the cut beyond this
+  resignature_distance: ${MOLA_MAP_PARTITION_RESIGNATURE_DIST|0.15}  # a node moved this much [m] ...
+  resignature_angle_deg: ${MOLA_MAP_PARTITION_RESIGNATURE_ANGLE|1.0} # ... or this much [deg]: new signature
+  min_match_fraction: ${MOLA_MAP_PARTITION_MIN_MATCH|0.5}        # a part keeps an id if it shares this much
+  link_keyframes: ${MOLA_MAP_PARTITION_LINK_KEYFRAMES|true}      # one signature per keyframe (as sm-cli)
+
+  # --- Scheduling and budget ---
+  update_period: ${MOLA_MAP_PARTITION_PERIOD|1.0}                # [s] between updates (wall time)
+  cpu_budget: ${MOLA_MAP_PARTITION_CPU_BUDGET|0.10}              # average share of one core
+  max_update_cpu: ${MOLA_MAP_PARTITION_MAX_UPDATE_CPU|0.5}       # [s] most CPU in one update
+  max_saved_cpu: ${MOLA_MAP_PARTITION_MAX_SAVED_CPU|5.0}         # [s] budget kept for bursts
+
+  # --- Input and outputs ---
+  map_module: "${MOLA_MAP_PARTITION_MAP_MODULE|}"                # empty: the first map with read access
+  show_places: ${MOLA_MAP_PARTITION_SHOW|true}
+  show_labels: ${MOLA_MAP_PARTITION_SHOW_LABELS|true}
+  point_size: ${MOLA_MAP_PARTITION_POINT_SIZE|4.0}
+  # Empty: next to the map file of the mapper (<map>.places.yaml), if it saves one. "none": off.
+  output_file: "${MOLA_MAP_PARTITION_OUTPUT|}"
+  final_wait_timeout: ${MOLA_MAP_PARTITION_FINAL_WAIT|900.0}     # [s] wait at the end for the final map
+  stats_file: "${MOLA_MAP_PARTITION_STATS|}"                     # CSV, one line per update
+  events_file: "${MOLA_MAP_PARTITION_EVENTS|}"                   # CSV of place events

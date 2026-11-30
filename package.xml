@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>mola_map_partition</name>
+  <version>0.1.0</version>
+  <description>Live partition of a MOLA keyframe map (mola_mapper) into co-visibility places, with stable place ids, a GUI layer and the place ids saved with the map</description>
+
+  <maintainer email="joseluisblancoc@gmail.com">Jose-Luis Blanco-Claraco</maintainer>
+  <license>GPLv3</license>
+
+  <url type="website">https://docs.mola-slam.org/</url>
+  <url type="repository">https://github.com/MOLAorg/mola_map_partition/</url>
+
+  <!-- core dependencies (new APIs are required at configure time: see the README) -->
+  <depend>mola_common</depend>
+  <depend>mola_kernel</depend>
+  <depend>mola_yaml</depend>
+  <depend>mp2p_icp_core</depend>
+  <depend>mrpt_maps</depend>
+  <depend>mrpt_viz</depend>
+
+  <!-- Optional: mapper input replays in mola-map-partition-replay; launch files -->
+  <exec_depend>mola_mapper</exec_depend>
+  <exec_depend>mola_launcher</exec_depend>
+
+  <build_depend>ros_environment</build_depend>
+  <buildtool_depend>cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
