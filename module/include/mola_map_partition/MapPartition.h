@@ -29,6 +29,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -152,6 +153,7 @@ private:
   std::vector<std::optional<mp2p_icp_filters::KeyframePlace>> sent_;
   uint32_t params_hash_ = 0;
   bool warned_no_metadata_ = false;
+  std::set<std::string> warned_no_snapshot_from_;
 
   void worker_loop();
   bool find_source();
@@ -160,9 +162,13 @@ private:
   bool step(double cpuSlice, bool * mapIsFinal);
   /// The last update, and the final places sent to the map
   void finish();
+  /** finish(), and if it fails, at least the end of this writer
+   *  (`lastValues`) to the map, so it does not wait for it */
+  void stop_writing();
   /** Sends the keyframes whose place changed since the last call to the
-   *  map's keyframe metadata. */
-  void send_places(bool lastValues);
+   *  map's keyframe metadata; with `always`, also when nothing changed (the
+   *  map waits for writers that keep writing). */
+  void send_places(bool lastValues, bool always = false);
   void draw_places(bool redrawAll);
   void gui_initialize();
   void write_stats(

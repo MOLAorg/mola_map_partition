@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2018-2026 Jose Luis Blanco, University of Almeria,
+#                         and individual contributors.
+# SPDX-License-Identifier: GPL-3.0
 """Metrics of a place partition of a keyframe map.
 
 Compares the keyframe places of a partition (a CSV from mola-map-partition-replay:
@@ -11,6 +14,9 @@ Usage:
   partition_metrics.py --live places.csv [--offline offline.csv] [--labels gt.csv]
                        [--stats stats.csv] [--json out.json]
 
+  The places.csv of a live run comes from the simplemap the mapper saved:
+  mola-map-partition-replay OUT --places-from map.simplemap
+
   gt.csv: one line per keyframe, `keyframe_index,label` (labels are any string;
   keyframes labeled `-` are left out).
 """
@@ -21,11 +27,13 @@ import sys
 from collections import Counter, defaultdict
 
 def load_partition(path):
-    labels = []
+    """Place of each keyframe, by keyframe index (keyframes without a place,
+    e.g. in a live map, are left out)."""
+    labels = {}
     flags = {}
     with open(path) as f:
         for row in csv.DictReader(f):
-            labels.append(int(row["place"]))
+            labels[int(row["keyframe"])] = int(row["place"])
             flags[int(row["place"])] = int(row["flags"])
     return {"labels": labels, "flags": list(flags.values()), "submaps": len(flags)}
 
@@ -125,16 +133,19 @@ def main():
         out["unclear_places"] = sum(1 for f in live["flags"] if f & 1)
     if args.offline:
         off = load_partition(args.offline)
-        if len(off["labels"]) != len(live["labels"]):
-            sys.exit("The two partitions have different keyframe counts")
-        out["vs_offline"] = compare(live["labels"], off["labels"])
+        keys = sorted(set(live["labels"]) & set(off["labels"]))
+        if not keys:
+            sys.exit("The two partitions have no keyframe in common")
+        out["vs_offline"] = compare([live["labels"][k] for k in keys],
+                                    [off["labels"][k] for k in keys])
+        out["vs_offline"]["keyframes"] = len(keys)
     if args.labels:
         gt = {}
         with open(args.labels) as f:
             for row in csv.reader(f):
                 if len(row) >= 2 and row[0].strip().isdigit() and row[1].strip() != "-":
                     gt[int(row[0])] = row[1].strip()
-        keys = sorted(k for k in gt if k < len(live["labels"]))
+        keys = sorted(k for k in gt if k in live["labels"])
         out["vs_labels"] = compare([live["labels"][k] for k in keys], [gt[k] for k in keys])
         out["vs_labels"]["keyframes"] = len(keys)
     if args.stats:

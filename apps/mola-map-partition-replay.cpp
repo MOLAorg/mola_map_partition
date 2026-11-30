@@ -48,6 +48,9 @@ void usage()
   std::cerr
     << "Usage: mola-map-partition-replay OUTPUT_DIR (--simplemap MAP | --mapper-input LOG "
        "MAPPER_YAML) [options]\n"
+       "       mola-map-partition-replay OUTPUT_DIR --places-from MAP\n"
+       "  The second form only writes OUTPUT_DIR/places.csv from the places stored in the\n"
+       "  keyframe metadata of MAP (e.g. the simplemap of a live run, to score it).\n"
        "  Runs the live place partition over a map as it grows, in data time, and writes\n"
        "  OUTPUT_DIR/places.csv (keyframe, place id, flags), stats.csv (one line per update)\n"
        "  and events.csv.\n"
@@ -88,6 +91,29 @@ void write_places_csv(const mp2p_icp_filters::SimplemapPartition & p, const std:
     f << k << "," << (p.submap_ids.empty() ? s : p.submap_ids.at(s)) << ","
       << (p.submap_flags.empty() ? 0U : p.submap_flags.at(s)) << "\n";
   }
+}
+
+// places.csv from the places stored in the keyframe metadata of a simplemap
+int write_stored_places_csv(const std::string & mapFile, const std::string & file)
+{
+  mrpt::maps::CSimpleMap sm;
+  ASSERTMSG_(sm.loadFromFile(mapFile), "Cannot read " + mapFile);
+  std::ofstream f(file);
+  ASSERTMSG_(f.is_open(), "Cannot write " + file);
+  f << "keyframe,place,flags\n";
+  std::size_t without = 0;
+  for (std::size_t k = 0; k < sm.size(); k++) {
+    const auto & sf = sm.get(k).sf;
+    const auto p = sf ? mp2p_icp_filters::KeyframePlace::FromKeyframe(*sf) : std::nullopt;
+    if (!p) {
+      without++;
+      continue;  // scored as unlabeled
+    }
+    f << k << "," << p->id << "," << p->flags << "\n";
+  }
+  std::cout << "Places of " << (sm.size() - without) << " of " << sm.size()
+            << " keyframes written to " << file << "\n";
+  return 0;
 }
 
 struct Stats
@@ -148,6 +174,7 @@ int main(int argc, char ** argv)
     }
     const std::string outDir = argv[1];
     std::string simplemapFile;
+    std::string placesFrom;
     std::string mapperInput;
     std::string mapperYaml;
     std::string paramsFile;
@@ -160,6 +187,8 @@ int main(int argc, char ** argv)
       const std::string a = argv[i];
       if (a == "--simplemap" && i + 1 < argc) {
         simplemapFile = argv[++i];
+      } else if (a == "--places-from" && i + 1 < argc) {
+        placesFrom = argv[++i];
       } else if (a == "--mapper-input" && i + 2 < argc) {
         mapperInput = argv[++i];
         mapperYaml = argv[++i];
@@ -180,12 +209,18 @@ int main(int argc, char ** argv)
         return 1;
       }
     }
-    ASSERTMSG_(
-      simplemapFile.empty() != mapperInput.empty(), "Give one of --simplemap or --mapper-input");
     std::filesystem::create_directories(outDir);
     const auto out = [&](const std::string & name) {
       return mrpt::system::pathJoin({outDir, name});
     };
+    if (!placesFrom.empty()) {
+      ASSERTMSG_(
+        simplemapFile.empty() && mapperInput.empty(),
+        "--places-from goes alone (no --simplemap or --mapper-input)");
+      return write_stored_places_csv(placesFrom, out("places.csv"));
+    }
+    ASSERTMSG_(
+      simplemapFile.empty() != mapperInput.empty(), "Give one of --simplemap or --mapper-input");
 
     PlacePartitionParams params;
     if (!paramsFile.empty()) {

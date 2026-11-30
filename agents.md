@@ -35,6 +35,9 @@ test/                               engine tests (synthetic rooms, a street), mo
   no CPU budget (the replay tool's default).
 - Output: the `place` key of the "MOLA keyframe metadata" (docs page
   `simplemap-keyframe-metadata`), `{id, flags: [unpartitioned, closed], params_hash}`, through
-  `SharedKeyframeMap::set_keyframe_metadata()`: only keyframes whose place changed, and once the
-  map is final, the last values with `lastValues=true` (the mapper waits for them before saving).
+  `SharedKeyframeMap::set_keyframe_metadata()`: the key registered when the map is found, then
+  only keyframes whose place changed (counted as sent only if the map took them); once the map is
+  final, the pending work in slices (each a write that extends the mapper's inactivity wait,
+  outside the token budget), the final cut, and `lastValues=true`, which is sent whatever fails
+  (`stop_writing()`); the worker loop gives up after repeated failures or `final_wait_timeout`.
   Per-keyframe facts only, and tools that rewrite keyframes keep the keys they do not know.

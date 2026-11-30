@@ -73,9 +73,22 @@ public:
     bool lastValues) override
   {
     std::lock_guard<std::mutex> lck(mtx_);
-    ASSERT_(!last_);  // nothing after the last values
+    // Contract violations are counted, not thrown (the module catches errors)
+    if (last_ || key.empty()) {
+      violations_++;
+    }
+    if (calls_ == 0 && !values.empty()) {
+      violations_++;  // the key must be registered before any value
+    }
+    calls_++;
+    if (!accept_) {
+      return false;
+    }
     for (const auto & [id, v] : values) {
-      ASSERT_LT_(id, kfs_.size());
+      if (id >= kfs_.size()) {
+        violations_++;
+        continue;
+      }
       if (v.isNullNode()) {
         metadata_[id].erase(key);
       } else {
@@ -83,7 +96,6 @@ public:
       }
     }
     last_ = lastValues;
-    calls_++;
     return true;
   }
   /// The place of each keyframe in its metadata, if any
@@ -102,6 +114,8 @@ public:
   }
   bool last_ = false;
   std::size_t calls_ = 0;
+  std::size_t violations_ = 0;
+  bool accept_ = true;  ///< false: a map that keeps no keyframe metadata
 
 private:
   mutable std::mutex mtx_;
@@ -119,9 +133,10 @@ namespace
 {
 using mmp_test::FakeMap;
 
-void test_module_end_to_end()
+void test_module_end_to_end(bool mapAccepts)
 {
   auto map = std::make_shared<FakeMap>();
+  map->accept_ = mapAccepts;
   auto mod = std::make_shared<mola::map_partition::MapPartition>();
   mola::MinimalModuleContainer container({map, mod});
 
@@ -144,8 +159,7 @@ params:
   mod->setMinLoggingLevel(mrpt::system::LVL_WARN);
   mod->initialize(cfg);
 
-  std::vector<int> room;
-  const auto kfs = synthetic::three_rooms(&room);
+  const auto kfs = synthetic::three_rooms();
   for (const auto & k : kfs) {
     mola::SharedKeyframeMap::KeyframeInsertRequest req;
     req.timestamp = mrpt::Clock::fromDouble(k.t);
@@ -158,6 +172,14 @@ params:
   map->set_final(mapFile);
   mod->onQuit();
   ASSERT_(mod->finished());
+  ASSERT_EQUAL_(map->violations_, 0UL);
+  if (!mapAccepts) {
+    // It still runs and quits; nothing is stored
+    ASSERT_GE_(map->calls_, 1UL);
+    std::cout << "Module with a map that keeps no metadata: OK\n";
+    mrpt::system::deleteFilesInDirectory(dir, true);
+    return;
+  }
 
   // Every keyframe has its place in the map's keyframe metadata, sent with
   // the last values: three places, the first rooms closed by the end
@@ -204,7 +226,8 @@ void test_module_without_map()
 int main()
 {
   try {
-    test_module_end_to_end();
+    test_module_end_to_end(true);
+    test_module_end_to_end(false);
     test_module_without_map();
     std::cout << "All tests passed.\n";
     return 0;

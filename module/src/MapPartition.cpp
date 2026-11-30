@@ -104,6 +104,8 @@ void MapPartition::initialize(const mrpt::containers::yaml & cfg)
   get("path_width", params_.visualization.path_width);
   ASSERT_GT_(params_.update_period, 0.0);
   ASSERT_GT_(params_.cpu_budget, 0.0);
+  ASSERT_GT_(params_.max_update_cpu, 0.0);
+  ASSERT_GT_(params_.max_saved_cpu, 0.0);
 
   partition_ = std::make_unique<PlacePartition>(params_.partition);
   params_hash_ = mp2p_icp_filters::partition_params_hash(params_.partition.partition);
@@ -135,11 +137,29 @@ bool MapPartition::find_source()
       continue;
     }
     auto map = std::dynamic_pointer_cast<mola::SharedKeyframeMap>(m);
-    if (map && map->keyframe_map_snapshot(0)) {
-      source_ = map;
-      MRPT_LOG_INFO_STREAM("Partitioning the keyframes of '" << m->getModuleInstanceName() << "'");
-      return true;
+    if (!map) {
+      continue;
     }
+    if (!map->keyframe_map_snapshot(0)) {
+      if (!warned_no_snapshot_from_.count(m->getModuleInstanceName())) {
+        MRPT_LOG_WARN_STREAM(
+          "The map module '" << m->getModuleInstanceName()
+                             << "' gives no snapshot of its keyframes (no read access, or not "
+                                "initialized yet)");
+        warned_no_snapshot_from_.insert(m->getModuleInstanceName());
+      }
+      continue;
+    }
+    source_ = map;
+    MRPT_LOG_INFO_STREAM("Partitioning the keyframes of '" << m->getModuleInstanceName() << "'");
+    // Registers the key before the map becomes final, so it waits for the
+    // last places at the end
+    if (!source_->set_keyframe_metadata(mp2p_icp_filters::KEYFRAME_PLACE_KEY, {}, false)) {
+      MRPT_LOG_WARN(
+        "The map does not take keyframe metadata: the places will not be saved with it");
+      warned_no_metadata_ = true;
+    }
+    return true;
   }
   return false;
 }
@@ -170,6 +190,7 @@ double MapPartition::average_cpu_share() const
 void MapPartition::draw_places(bool redrawAll)
 {
   if (!visualizer_ || !gui_) {
+    (void)partition_->take_removed_places();  // nobody draws them
     return;
   }
   auto & g = *gui_;
@@ -305,12 +326,13 @@ bool MapPartition::step(double cpuSlice, bool * mapIsFinal)
   return true;
 }
 
-void MapPartition::send_places(bool lastValues)
+void MapPartition::send_places(bool lastValues, bool always)
 {
   const auto & kfPlace = partition_->keyframe_places();
   const auto & places = partition_->places();
   sent_.resize(kfPlace.size());
   std::map<SharedKeyframeMap::KeyFrameID, mrpt::containers::yaml> changes;
+  std::vector<std::pair<std::size_t, std::optional<mp2p_icp_filters::KeyframePlace>>> updates;
   for (std::size_t k = 0; k < kfPlace.size(); k++) {
     std::optional<mp2p_icp_filters::KeyframePlace> now;
     if (const auto it = places.find(kfPlace[k]); it != places.end()) {
@@ -329,14 +351,17 @@ void MapPartition::send_places(bool lastValues)
     }
     // A null value removes the place of a keyframe that lost it
     changes[k] = now ? now->to_yaml() : mrpt::containers::yaml();
-    sent_[k] = now;
+    updates.emplace_back(k, now);
   }
-  if (changes.empty() && !lastValues) {
+  if (changes.empty() && !lastValues && !always) {
     return;
   }
-  if (
-    !source_->set_keyframe_metadata(mp2p_icp_filters::KEYFRAME_PLACE_KEY, changes, lastValues) &&
-    !warned_no_metadata_) {
+  if (source_->set_keyframe_metadata(mp2p_icp_filters::KEYFRAME_PLACE_KEY, changes, lastValues)) {
+    // Only what the map took counts as sent
+    for (const auto & [k, now] : updates) {
+      sent_[k] = now;
+    }
+  } else if (!warned_no_metadata_) {
     MRPT_LOG_WARN(
       "The map did not take the places (it keeps no keyframe metadata, or it was already "
       "saved): they will not be saved with it");
@@ -366,23 +391,62 @@ void MapPartition::finish()
                         << " keyframes changed place after it closed");
 }
 
+void MapPartition::stop_writing()
+{
+  if (!source_) {
+    return;
+  }
+  // Whatever happens, the map must hear that this writer is done:
+  try {
+    finish();
+  } catch (const std::exception & e) {
+    MRPT_LOG_ERROR_STREAM("Final update failed: " << mrpt::exception_to_str(e));
+    try {
+      send_places(true);
+    } catch (const std::exception & e2) {
+      MRPT_LOG_ERROR_STREAM("Could not send the last places: " << mrpt::exception_to_str(e2));
+      try {
+        source_->set_keyframe_metadata(mp2p_icp_filters::KEYFRAME_PLACE_KEY, {}, true);
+      } catch (...) {
+        // Nothing else can be done
+      }
+    }
+  }
+}
+
 void MapPartition::worker_loop()
 {
   double tokens = std::min(1.0, params_.max_saved_cpu);
   double lastWall = wall_seconds();
   bool warnedNoSnapshot = false;
   std::optional<double> finishingSince;
+  bool mapIsFinal = false;
+  int failures = 0;
+  constexpr int MAX_FAILURES_AT_THE_END = 3;
 
   while (!stop_) {
     {
       std::unique_lock<std::mutex> lk(wakeup_mtx_);
       const double period =
-        finishing_ ? std::min(0.25, params_.update_period) : params_.update_period;
+        mapIsFinal ? 0.0
+                   : (finishing_ ? std::min(0.25, params_.update_period) : params_.update_period);
       wakeup_cv_.wait_for(
         lk, std::chrono::duration<double>(period), [this] { return stop_.load(); });
     }
     if (stop_) {
       break;
+    }
+    // Checked outside the try: failures must not hold the end of the run
+    const double now = wall_seconds();
+    if (finishing_) {
+      if (!finishingSince) {
+        finishingSince = now;
+      }
+      if (now - *finishingSince > params_.final_wait_timeout) {
+        MRPT_LOG_WARN("The map did not become final in time: sending the places as they are");
+        stop_writing();
+        break;
+      }
     }
     try {
       if (!source_) {
@@ -400,34 +464,42 @@ void MapPartition::worker_loop()
         first_update_wall_ = wall_seconds();
       }
 
-      // CPU budget: saved at cpu_budget per second of wall time, up to max_saved_cpu
-      const double now = wall_seconds();
+      // CPU budget: saved at cpu_budget per second of wall time, up to
+      // max_saved_cpu; not at the end of the run, where the map waits for the
+      // last places
       tokens = std::min(params_.max_saved_cpu, tokens + params_.cpu_budget * (now - lastWall));
       lastWall = now;
-      bool mapIsFinal = false;
-      if (tokens > 0 || finishing_) {
-        const double slice = std::min(tokens, params_.max_update_cpu);
-        if (!step(slice, &mapIsFinal)) {
+      const bool ending = mapIsFinal || finishing_;
+      if (tokens > 0 || ending) {
+        const double slice =
+          ending ? params_.max_update_cpu : std::min(tokens, params_.max_update_cpu);
+        bool finalNow = false;
+        if (step(slice, &finalNow)) {
+          tokens -= last_cpu_;
+          mapIsFinal = mapIsFinal || finalNow;
+        } else if (!ending) {
           continue;
         }
-        tokens -= last_cpu_;
       }
       if (mapIsFinal) {
-        finish();
+        // The work left in slices, each one telling the map this writer is
+        // still busy (it waits until no write comes for a while), then the
+        // final cut
+        if (partition_->pending() > 0) {
+          send_places(false, true);
+          continue;
+        }
+        stop_writing();
         break;
       }
-      if (finishing_) {
-        if (!finishingSince) {
-          finishingSince = now;
-        }
-        if (now - *finishingSince > params_.final_wait_timeout) {
-          MRPT_LOG_WARN("The map did not become final in time: sending the places as they are");
-          finish();
-          break;
-        }
-      }
+      failures = 0;
     } catch (const std::exception & e) {
       MRPT_LOG_ERROR_STREAM("Update failed: " << mrpt::exception_to_str(e));
+      if ((finishing_ || mapIsFinal) && ++failures >= MAX_FAILURES_AT_THE_END) {
+        MRPT_LOG_ERROR("Giving up the final updates: sending the places as they are");
+        stop_writing();
+        break;
+      }
     }
   }
   finished_ = true;
