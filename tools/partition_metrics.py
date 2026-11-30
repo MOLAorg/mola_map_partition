@@ -71,7 +71,8 @@ def percentile(v, q):
 
 def summarize_stats(path):
     with open(path) as f:
-        rows = list(csv.DictReader(f))
+        # Lines before the first keyframe have no data time:
+        rows = [r for r in csv.DictReader(f) if float(r["data_time"]) > 1.0]
     if not rows:
         return {}
     t0 = float(rows[0]["data_time"])

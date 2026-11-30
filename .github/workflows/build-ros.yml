@@ -53,7 +53,7 @@ jobs:
         run: |
           apt-get -y update
           apt-get -y install git curl gnupg2 ca-certificates
-          git clone https://$TOKEN@github.com/$GITHUB_REPOSITORY.git --recursive "$GITHUB_WORKSPACE"
+          git clone https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git --recursive "$GITHUB_WORKSPACE"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           # Check out the exact commit the event points at. On push, GITHUB_SHA
           # is immutable (GITHUB_REF would track the branch tip, which may have

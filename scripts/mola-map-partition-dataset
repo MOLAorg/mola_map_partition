@@ -59,7 +59,11 @@ if [ "$MOLA_STATE_ESTIMATOR" != "$smoother" ]; then
 fi
 
 input=${MOLA_LO_LAUNCH_FILE#lidar_odometry_from_}
-launch="$mapper_share/mola-cli-launchs/lio_smoother_mapper_from_$input"
+launch=${MOLA_MAP_PARTITION_MAPPER_LAUNCH:-$mapper_share/mola-cli-launchs/lio_smoother_mapper_from_$input}
+if [ ! -f "$launch" ]; then
+  # Inputs the mapper has no launch file for (e.g. rawlog), shipped here:
+  launch="$own_share/mola-cli-launchs/lio_smoother_mapper_from_$input"
+fi
 if [ ! -f "$launch" ]; then
   echo "Error: no mola_mapper launch file for the input of profile '$profile' ($launch)." >&2
   exit 1
