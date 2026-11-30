@@ -74,4 +74,10 @@ fi
 
 MOLA_ODOMETRY_PIPELINE_YAML=$(mola_lo_pipeline_yaml)
 export MOLA_ODOMETRY_PIPELINE_YAML
+if grep -q 'mola::map_partition::MapPartition' "$launch"; then
+  # The launch file has the module block (mola_mapper's, off by default):
+  : "${MOLA_WITH_MAP_PARTITION:=true}"
+  export MOLA_WITH_MAP_PARTITION
+  exec mola-cli "$launch" "${MOLA_LO_EXTRA_ARGS[@]}"
+fi
 exec mola-cli "$launch" "$own_share/mola-cli-launchs/map_partition.yaml" "${MOLA_LO_EXTRA_ARGS[@]}"

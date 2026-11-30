@@ -60,12 +60,16 @@ Nothing is fed back to the mapper or to any estimator.
 
 ## Usage
 
-Next to any mapper launch file (mola-cli merges the modules of all its files):
+The mola_mapper launch files have the module block, disabled by default:
 
 ```bash
-mola-cli $(ros2 pkg prefix mola_mapper)/share/mola_mapper/mola-cli-launchs/lio_smoother_mapper_from_rosbag2.yaml \
-         $(ros2 pkg prefix mola_map_partition)/share/mola_map_partition/mola-cli-launchs/map_partition.yaml
+MOLA_WITH_MAP_PARTITION=true \
+  mola-cli $(ros2 pkg prefix mola_mapper)/share/mola_mapper/mola-cli-launchs/lio_smoother_mapper_from_rosbag2.yaml
 ```
+
+Any other launch file with a mola_mapper takes `mola-cli-launchs/map_partition.yaml` as a second
+file (mola-cli merges the modules of all its files). Don't add it to a mola_mapper launch file run
+with `MOLA_WITH_MAP_PARTITION=true`: the module would be there twice (a duplicated `name` error).
 
 or on a dataset with a mola_lidar_odometry profile (as `mola-mapper-gui-dataset`):
 
@@ -92,8 +96,7 @@ Hilti 2022, GEODE, Oxford Spires and private hand-held / quadruped captures, and
 replays of recorded mapper inputs (Husky drives with GNSS, Oxford, MVSim). It uses 0.3-4 % of a
 core on average, the final partition is close to `sm-cli partition` on the final map, paths in the
 open stay one flagged region, and room boundaries with doors are found where co-visibility drops
-(places are coarser than rooms in small, empty apartments). Results and decisions: the MOLA LIO
-research record (`lio/detail/248`).
+(places are coarser than rooms in small, empty apartments).
 
 Known limits: boundaries flicker while a place forms (15-20 % of the label changes are flip-backs);
 on maps whose storeys collapse vertically (an odometry failure) places mix storeys; signatures take
