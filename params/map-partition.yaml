@@ -17,6 +17,7 @@ params:
   # --- Live tracking ---
   close_after: ${MOLA_MAP_PARTITION_CLOSE_AFTER|30.0}            # a place closes after [s] without new nodes
   reopen_ncut_increase: ${MOLA_MAP_PARTITION_REOPEN_NCUT|0.05}   # closed places rejoin the cut beyond this
+  audit_boundaries: ${MOLA_MAP_PARTITION_AUDIT_BOUNDARIES|true}  # ...or when their boundary is no longer clear
   resignature_distance: ${MOLA_MAP_PARTITION_RESIGNATURE_DIST|0.15}  # a node moved this much [m] ...
   resignature_angle_deg: ${MOLA_MAP_PARTITION_RESIGNATURE_ANGLE|1.0} # ... or this much [deg]: new signature
   min_match_fraction: ${MOLA_MAP_PARTITION_MIN_MATCH|0.5}        # a part keeps an id if it shares this much
@@ -32,7 +33,9 @@ params:
   map_module: "${MOLA_MAP_PARTITION_MAP_MODULE|}"                # empty: the first map with read access
   show_places: ${MOLA_MAP_PARTITION_SHOW|true}
   show_labels: ${MOLA_MAP_PARTITION_SHOW_LABELS|true}
-  point_size: ${MOLA_MAP_PARTITION_POINT_SIZE|4.0}
+  point_size: ${MOLA_MAP_PARTITION_POINT_SIZE|5.0}             # [px] voxels seen by each place
+  show_path: ${MOLA_MAP_PARTITION_SHOW_PATH|true}                # keyframe path of each place
+  path_width: ${MOLA_MAP_PARTITION_PATH_WIDTH|4.0}               # [px]
   # Empty: next to the map file of the mapper (<map>.places.yaml), if it saves one. "none": off.
   output_file: "${MOLA_MAP_PARTITION_OUTPUT|}"
   final_wait_timeout: ${MOLA_MAP_PARTITION_FINAL_WAIT|900.0}     # [s] wait at the end for the final map

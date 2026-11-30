@@ -18,6 +18,7 @@
 #include <mola_map_partition/PlaceVisualization.h>
 #include <mrpt/core/format.h>
 #include <mrpt/viz/CPointCloudColoured.h>
+#include <mrpt/viz/CSetOfLines.h>
 #include <mrpt/viz/CText.h>
 
 #include <algorithm>
@@ -95,6 +96,25 @@ std::shared_ptr<mrpt::viz::CSetOfObjects> build_place_object(
   }
   cloud->setPointSize(params.point_size);
   obj->insert(cloud);
+
+  if (params.show_path) {
+    // Consecutive keyframes of this place:
+    auto path = mrpt::viz::CSetOfLines::Create();
+    const auto & kfPlace = partition.keyframe_places();
+    for (std::size_t k = 1; k < kfPlace.size(); k++) {
+      if (kfPlace[k] != place.id || kfPlace[k - 1] != place.id) {
+        continue;
+      }
+      const auto a = partition.keyframe_pose(k - 1).translation();
+      const auto b = partition.keyframe_pose(k).translation();
+      path->appendLine(a.x, a.y, a.z + params.path_lift, b.x, b.y, b.z + params.path_lift);
+    }
+    if (path->size() > 0) {
+      path->setLineWidth(params.path_width);
+      path->setColor_u8(color.R, color.G, color.B, alpha);
+      obj->insert(path);
+    }
+  }
 
   if (params.show_labels) {
     centroid *= 1.0 / static_cast<double>(place.nodes.size());

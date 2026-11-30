@@ -102,6 +102,8 @@ void MapPartition::initialize(const mrpt::containers::yaml & cfg)
   get("point_size", params_.visualization.point_size);
   get("show_labels", params_.visualization.show_labels);
   get("label_height", params_.visualization.label_height);
+  get("show_path", params_.visualization.show_path);
+  get("path_width", params_.visualization.path_width);
   ASSERT_GT_(params_.update_period, 0.0);
   ASSERT_GT_(params_.cpu_budget, 0.0);
 

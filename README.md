@@ -27,7 +27,10 @@ License: GPL-3.0 (see `LICENSE`).
 - A place **closes** when no node has joined it for 30 s of data time. Closed places are never
   changed, unless a new node sees them more than anything else (a revisit) or their normalized cut
   against the rest of the graph grew by 0.05 above the threshold since they closed (a correction
-  that brought other nodes onto them): then they join the next cut again. The closed state is saved.
+  that brought other nodes onto them), or when their boundary with another place is no longer a clear
+  cut by the test of the cut itself (e.g. two regions apart only because of a gap in the data, that
+  later keyframes or corrections bridged): then they join the next cut again. The closed state is
+  saved.
 - The cut is mp2p_icp's `spectral_partition()`, warm-started from the previous update, with the
   **clear-cut test** on (`max_cut_contrast` 0.9): a split must also be clear, its cut at most 0.9 of
   the median sweep cut on each side; parts with low cuts but none clear are flagged unclear.

@@ -116,6 +116,7 @@ void PlacePartitionParams::load_from_yaml(const mrpt::containers::yaml & c)
   get("max_keyframe_links", partition.max_keyframe_links);
   get("close_after", close_after);
   get("reopen_ncut_increase", reopen_ncut_increase);
+  get("audit_boundaries", audit_boundaries);
   get("resignature_distance", resignature_distance);
   get("resignature_angle_deg", resignature_angle_deg);
   get("min_match_fraction", min_match_fraction);
@@ -331,6 +332,55 @@ void PlacePartition::cut(const mrpt::Clock::time_point & now, PlaceUpdateStats &
       const double ncut = ncuts.at(id);
       if (ncut > maxNcut && ncut > p.closed_ncut + params_.reopen_ncut_increase) {
         reopen(p);
+      }
+    }
+    // Boundaries with a closed place that are not clear cuts any more, by the
+    // test of the cut itself (e.g. two regions apart only because of a gap in
+    // the data, that later keyframes or corrections bridged): both join the cut
+    const double maxContrast = params_.partition.partition.max_cut_contrast;
+    if (graph_changed_ && maxContrast > 0 && params_.audit_boundaries) {
+      std::vector<std::vector<std::pair<uint32_t, double>>> adj(graph_.node_count());
+      std::map<std::pair<uint32_t, uint32_t>, double> crossing;
+      for (const auto & e : graph_.edges()) {
+        adj[e.i].emplace_back(e.j, e.w);
+        adj[e.j].emplace_back(e.i, e.w);
+        const uint32_t a = nodes_[e.i].place;
+        const uint32_t b = nodes_[e.j].place;
+        if (a == NO_PLACE || b == NO_PLACE || a == b) {
+          continue;
+        }
+        auto & c = crossing[{std::min(a, b), std::max(a, b)}];
+        c = std::max(c, e.w);
+      }
+      for (const auto & [key, w] : crossing) {
+        auto & A = places_.at(key.first);
+        auto & B = places_.at(key.second);
+        if (!A.closed && !B.closed) {
+          continue;  // both in the cut anyway
+        }
+        // The typical strongest edge of a node of the two, within the two:
+        std::vector<double> nodeBest;
+        for (const auto * pl : {&A, &B}) {
+          for (const auto n : pl->nodes) {
+            double best = 0;
+            for (const auto & [m, wm] : adj[n]) {
+              const uint32_t pm = nodes_[m].place;
+              if (pm == key.first || pm == key.second) {
+                best = std::max(best, wm);
+              }
+            }
+            nodeBest.push_back(best);
+          }
+        }
+        const auto mid = nodeBest.begin() + static_cast<std::ptrdiff_t>(nodeBest.size() / 2);
+        std::nth_element(nodeBest.begin(), mid, nodeBest.end());
+        if (w > maxContrast * *mid) {
+          for (auto * pl : {&A, &B}) {
+            if (pl->closed) {
+              reopen(*pl);
+            }
+          }
+        }
       }
     }
   }

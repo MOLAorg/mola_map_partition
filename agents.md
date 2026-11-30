@@ -27,8 +27,10 @@ test/                               engine tests (synthetic rooms, a street), mo
 - Input only through `SharedKeyframeMap::keyframe_map_snapshot()`; never hold a lock of ours while
   calling the map; never feed anything back. Observations are duplicated before the sm2mm pipeline
   (it loads/unloads them, and they are shared with the mapper threads).
-- Closed places are not changed unless reopened (revisit: a new node's strongest link; or their
-  ncut grew `reopen_ncut_increase` above the threshold since closing).
+- Closed places are not changed unless reopened (revisit: a new node's strongest link; their
+  ncut grew `reopen_ncut_increase` above the threshold since closing; or, with `audit_boundaries`,
+  their boundary with another place fails the clear-cut test). Id matching serves places that were
+  closed first, so revisited places keep their ids.
 - `PlacePartition` is single-threaded and deterministic for a given call sequence when updates get
   no CPU budget (the replay tool's default).
 - The partition file is mp2p_icp's `SimplemapPartition` format (submaps numbered by lowest node,

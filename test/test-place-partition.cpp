@@ -228,7 +228,7 @@ void test_colors_and_objects()
   feed(pp, kfs, 0, 30);
   for (const auto & [id, place] : pp.places()) {
     const auto obj = build_place_object(pp, place, {});
-    ASSERT_EQUAL_(obj->size(), 2UL);  // cloud and label
+    ASSERT_EQUAL_(obj->size(), 3UL);  // cloud, path and label
   }
   std::cout << "Colors and scene objects: OK\n";
 }

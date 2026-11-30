@@ -29,7 +29,13 @@ namespace mola::map_partition
 struct PlaceVisualizationParams
 {
   /// Point size of the place voxels [px]
-  float point_size = 4.0f;
+  float point_size = 5.0f;
+  /// Draw the path of the keyframes of each place, in its color
+  bool show_path = true;
+  /// Width of that path [px]
+  float path_width = 4.0f;
+  /// Height of the path above the keyframes [m]
+  double path_lift = 0.3;
   /// Draw an id label above each place
   bool show_labels = true;
   /// Label height above the highest node [m]
@@ -45,7 +51,7 @@ struct PlaceVisualizationParams
 
 /** One place as a scene object, in the map frame: the voxels its nodes see
  *  (the centers of their signature voxels, without repeats), in its color,
- *  and a label with its id and state. */
+ *  the path of its keyframes and a label with its id and state. */
 [[nodiscard]] std::shared_ptr<mrpt::viz::CSetOfObjects> build_place_object(
   const PlacePartition & partition, const Place & place, const PlaceVisualizationParams & params);
 
