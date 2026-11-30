@@ -2,17 +2,17 @@
 # directory beside the workspace (see .github/workflows/build-ros.yml):
 #
 #   mola (mola_kernel): SharedKeyframeMap::keyframe_map_snapshot() and
-#     set_keyframe_metadata(), MOLAorg/mola#306.
-#   mp2p_icp (mp2p_icp_core): signature updates, warm-started cuts, the clear-cut
-#     test of the partitions and the keyframe metadata helpers, MOLAorg/mp2p_icp#174.
+#     set_keyframe_metadata() (merged, not released yet).
+#   mp2p_icp (mp2p_icp_core): live partitions and the keyframe metadata helpers
+#     (merged, not released yet).
 #
-# Switch both to develop once those PRs are merged, and drop them once released.
+# Drop them once released.
 repositories:
   mola:
     type: git
     url: https://github.com/MOLAorg/mola.git
-    version: feat/keyframe-map-snapshot
+    version: develop
   mp2p_icp:
     type: git
     url: https://github.com/MOLAorg/mp2p_icp.git
-    version: feat/live-partition-api
+    version: develop
