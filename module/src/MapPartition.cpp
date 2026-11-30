@@ -314,6 +314,7 @@ bool MapPartition::step(double cpuSlice, bool * mapIsFinal)
   const double t1 = thread_cpu_seconds();
 
   const auto st = partition_->update(last_stamp_, std::max(1e-4, cpuSlice - (t1 - t0)));
+  last_work_done_ = st.new_nodes + st.new_signatures + st.keyframe_links;
   send_places(false);
   const double t2 = thread_cpu_seconds();
   draw_places(false);
@@ -484,8 +485,10 @@ void MapPartition::worker_loop()
       if (mapIsFinal) {
         // The work left in slices, each one telling the map this writer is
         // still busy (it waits until no write comes for a while), then the
-        // final cut
-        if (partition_->pending() > 0) {
+        // final cut. Links of the last keyframes wait for a later node that
+        // never comes: only finish() does them, so stop when a slice did
+        // nothing.
+        if (partition_->pending() > 0 && last_work_done_ > 0) {
           send_places(false, true);
           continue;
         }

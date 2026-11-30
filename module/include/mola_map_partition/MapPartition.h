@@ -149,6 +149,8 @@ private:
   mrpt::Clock::time_point last_stamp_;  ///< newest keyframe time (data time)
   uint64_t last_revision_ = std::numeric_limits<uint64_t>::max();
   double last_cpu_ = 0;  ///< CPU of the last update [s]
+  /// Signatures and links the last update made (0: nothing a budgeted update can do)
+  std::size_t last_work_done_ = 0;
   /// Place of each keyframe as last sent to the map's keyframe metadata
   std::vector<std::optional<mp2p_icp_filters::KeyframePlace>> sent_;
   uint32_t params_hash_ = 0;
