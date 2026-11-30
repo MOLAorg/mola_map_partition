@@ -60,7 +60,8 @@ Nothing is fed back to the mapper or to any estimator.
 
 ## Usage
 
-The mola_mapper launch files have the module block, disabled by default:
+The mola_mapper launch files have the module block, disabled by default (mola_mapper newer than
+0.1.0, MOLAorg/mola_mapper#43; with 0.1.0, add `map_partition.yaml` as a second file instead):
 
 ```bash
 MOLA_WITH_MAP_PARTITION=true \
