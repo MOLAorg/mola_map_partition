@@ -13,9 +13,9 @@
 
   <!-- core dependencies (new APIs are required at configure time: see the README) -->
   <depend>mola_common</depend>
-  <depend>mola_kernel</depend>
+  <depend version_gte="3.7.0">mola_kernel</depend> <!-- SharedKeyframeMap snapshot and metadata -->
   <depend>mola_yaml</depend>
-  <depend>mp2p_icp_core</depend>
+  <depend version_gte="3.3.0">mp2p_icp_core</depend> <!-- graph and simplemap partition -->
   <depend>mrpt_maps</depend>
   <depend>mrpt_viz</depend>
 
