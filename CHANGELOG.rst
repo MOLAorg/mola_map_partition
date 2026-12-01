@@ -2,8 +2,8 @@
 Changelog for package mola_map_partition
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.2.0 (2026-12-01)
+------------------
 * The place of each keyframe is stored in the map's keyframe metadata (SharedKeyframeMap::set_keyframe_metadata()) and saved by mola_mapper in its output simplemap, instead of a separate <map>.places.yaml file. (`#1 <https://github.com/MOLAorg/mola_map_partition/issues/1>`_)
 * End of run: the pending work is finished, and the final places are sent to the map, without hanging at quit or losing places on errors. (`#1 <https://github.com/MOLAorg/mola_map_partition/issues/1>`_)
 * mola-map-partition-replay: --places-from MAP writes places.csv from the places saved in a map; --save-simplemap writes the map with the places in its keyframes. (`#1 <https://github.com/MOLAorg/mola_map_partition/issues/1>`_)
