@@ -1,5 +1,20 @@
 # mola_map_partition
 
+<p align="center">
+  <a href="https://docs.mola-slam.org/latest/">
+    <img alt="Docs" src="https://img.shields.io/badge/docs-latest-brightgreen.svg?style=flat-square" />
+  </a>
+  <a href="https://github.com/MOLAorg/mola_map_partition/actions/workflows/build-ros.yml">
+    <img alt="CI ROS" src="https://github.com/MOLAorg/mola_map_partition/actions/workflows/build-ros.yml/badge.svg?style=flat-square" />
+  </a>
+  <a href="https://github.com/MOLAorg/mola_map_partition/actions/workflows/check-clang-format.yml">
+    <img alt="CI Check clang-format" src="https://github.com/MOLAorg/mola_map_partition/actions/workflows/check-clang-format.yml/badge.svg?style=flat-square" />
+  </a>
+  <a href="LICENSE">
+    <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" />
+  </a>
+</p>
+
 Live partition of a MOLA keyframe map into **places**: groups of keyframes that observe the same part
 of the world, whenever they were visited. It follows the keyframes of a `mola_mapper` as they arrive
 and as loop closures or GNSS move them, keeps one id per place as the map grows, draws the places in
@@ -108,3 +123,23 @@ on maps whose storeys collapse vertically (an odometry failure) places mix store
 mola_kernel with `SharedKeyframeMap::keyframe_map_snapshot()` (MOLAorg/mola#306), mp2p_icp with the
 live partition API (MOLAorg/mp2p_icp#174) and, at run time, a mola_mapper that implements the
 snapshot (MOLAorg/mola_mapper#41). `dependencies.repos` lists the branches CI builds from source.
+
+## Build status
+
+<details>
+<summary>ROS 2 build farm status (click to expand)</summary>
+
+| Distro | Build dev | Release |
+| --- | --- | --- |
+| ROS 2 Humble (u22.04) | [![Build Status](https://build.ros2.org/job/Hdev__mola_map_partition__ubuntu_jammy_amd64/badge/icon)](https://build.ros2.org/job/Hdev__mola_map_partition__ubuntu_jammy_amd64/) | [![Version](https://img.shields.io/ros/v/humble/mola_map_partition)](https://index.ros.org/?search_packages=true&pkgs=mola_map_partition) |
+| ROS 2 Jazzy (u24.04) | [![Build Status](https://build.ros2.org/job/Jdev__mola_map_partition__ubuntu_noble_amd64/badge/icon)](https://build.ros2.org/job/Jdev__mola_map_partition__ubuntu_noble_amd64/) | [![Version](https://img.shields.io/ros/v/jazzy/mola_map_partition)](https://index.ros.org/?search_packages=true&pkgs=mola_map_partition) |
+| ROS 2 Lyrical (u26.04) | [![Build Status](https://build.ros2.org/job/Ldev__mola_map_partition__ubuntu_resolute_amd64/badge/icon)](https://build.ros2.org/job/Ldev__mola_map_partition__ubuntu_resolute_amd64/) | [![Version](https://img.shields.io/ros/v/lyrical/mola_map_partition)](https://index.ros.org/?search_packages=true&pkgs=mola_map_partition) |
+| ROS 2 Rolling (u26.04) | [![Build Status](https://build.ros2.org/job/Rdev__mola_map_partition__ubuntu_resolute_amd64/badge/icon)](https://build.ros2.org/job/Rdev__mola_map_partition__ubuntu_resolute_amd64/) | [![Version](https://img.shields.io/ros/v/rolling/mola_map_partition)](https://index.ros.org/?search_packages=true&pkgs=mola_map_partition) |
+
+Binary package build status per ROS 2 distro:
+
+| Package | ROS 2 Humble <br/> (u22.04) | ROS 2 Jazzy <br/> (u24.04) | ROS 2 Lyrical <br/> (u26.04) | ROS 2 Rolling <br/> (u26.04) |
+| --- | --- | --- | --- | --- |
+| mola_map_partition | [![Build Status](https://build.ros2.org/job/Hbin_uJ64__mola_map_partition__ubuntu_jammy_amd64__binary/badge/icon)](https://build.ros2.org/job/Hbin_uJ64__mola_map_partition__ubuntu_jammy_amd64__binary/) <br> [![Build Status](https://build.ros2.org/job/Hbin_ujv8_uJv8__mola_map_partition__ubuntu_jammy_arm64__binary/badge/icon)](https://build.ros2.org/job/Hbin_ujv8_uJv8__mola_map_partition__ubuntu_jammy_arm64__binary/) | [![Build Status](https://build.ros2.org/job/Jbin_uN64__mola_map_partition__ubuntu_noble_amd64__binary/badge/icon)](https://build.ros2.org/job/Jbin_uN64__mola_map_partition__ubuntu_noble_amd64__binary/) <br> [![Build Status](https://build.ros2.org/job/Jbin_unv8_uNv8__mola_map_partition__ubuntu_noble_arm64__binary/badge/icon)](https://build.ros2.org/job/Jbin_unv8_uNv8__mola_map_partition__ubuntu_noble_arm64__binary/) <br> [![Build Status](https://build.ros2.org/job/Jbin_rhel_el964__mola_map_partition__rhel_9_x86_64__binary/badge/icon)](https://build.ros2.org/job/Jbin_rhel_el964__mola_map_partition__rhel_9_x86_64__binary/) | [![Build Status](https://build.ros2.org/job/Lbin_uR64__mola_map_partition__ubuntu_resolute_amd64__binary/badge/icon)](https://build.ros2.org/job/Lbin_uR64__mola_map_partition__ubuntu_resolute_amd64__binary/) <br> [![Build Status](https://build.ros2.org/job/Lbin_armv8_uRv8__mola_map_partition__ubuntu_resolute_arm64__binary/badge/icon)](https://build.ros2.org/job/Lbin_armv8_uRv8__mola_map_partition__ubuntu_resolute_arm64__binary/) <br> [![Build Status](https://build.ros2.org/job/Lbin_rhel_el1064__mola_map_partition__rhel_10_x86_64__binary/badge/icon)](https://build.ros2.org/job/Lbin_rhel_el1064__mola_map_partition__rhel_10_x86_64__binary/) <br> [![Build Status](https://build.ros2.org/job/Lbin_fedora_fc4364__mola_map_partition__fedora_43_x86_64__binary/badge/icon)](https://build.ros2.org/job/Lbin_fedora_fc4364__mola_map_partition__fedora_43_x86_64__binary/) | [![Build Status](https://build.ros2.org/job/Rbin_uR64__mola_map_partition__ubuntu_resolute_amd64__binary/badge/icon)](https://build.ros2.org/job/Rbin_uR64__mola_map_partition__ubuntu_resolute_amd64__binary/) <br> [![Build Status](https://build.ros2.org/job/Rbin_unv8_uRv8__mola_map_partition__ubuntu_resolute_arm64__binary/badge/icon)](https://build.ros2.org/job/Rbin_unv8_uRv8__mola_map_partition__ubuntu_resolute_arm64__binary/) <br> [![Build Status](https://build.ros2.org/job/Rbin_rhel_el1064__mola_map_partition__rhel_10_x86_64__binary/badge/icon)](https://build.ros2.org/job/Rbin_rhel_el1064__mola_map_partition__rhel_10_x86_64__binary/) <br> [![Build Status](https://build.ros2.org/job/Rbin_fedora_fc4464__mola_map_partition__fedora_44_x86_64__binary/badge/icon)](https://build.ros2.org/job/Rbin_fedora_fc4464__mola_map_partition__fedora_44_x86_64__binary/) |
+
+</details>
