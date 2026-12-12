@@ -57,7 +57,10 @@ License: GPL-3.0 (see `LICENSE`).
   moves many nodes). The mapper's lock is only held by it to copy poses and observation pointers.
 - **GUI:** one scene object per place through `VizInterface` only (both mola_viz and mola_viz_imgui):
   the voxels its nodes see, in a color that is a fixed function of the place id, closed places
-  translucent, unpartitioned ones desaturated, and a label. A "Places" window shows counts and CPU.
+  translucent, unpartitioned ones desaturated, and a label. Voxels are shaded by their height above
+  the keyframe that sees them (darker low: floors, walls and furniture read apart), and those more
+  than 1 m above it (ceilings, which hide the rooms) are not drawn. A "Places" window shows counts
+  and CPU, and switches both.
 - **Output:** the place of each keyframe goes into the mapper's keyframe metadata
   (`SharedKeyframeMap::set_keyframe_metadata()`, key `place`: `{id, flags: [unpartitioned,
   closed], params_hash}`), updated in memory as re-cuts change places, and the mapper writes the

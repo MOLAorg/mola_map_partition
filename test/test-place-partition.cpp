@@ -19,6 +19,7 @@
 #include <mola_map_partition/PlaceVisualization.h>
 #include <mrpt/core/exceptions.h>
 #include <mrpt/system/filesystem.h>
+#include <mrpt/viz/CPointCloudColoured.h>
 
 #include <iostream>
 #include <map>
@@ -231,6 +232,43 @@ void test_colors_and_objects()
   for (const auto & [id, place] : pp.places()) {
     const auto obj = build_place_object(pp, place, {});
     ASSERT_EQUAL_(obj->size(), 3UL);  // cloud, path and label
+  }
+
+  // Shades: darkest at or below the lowest height, the full color at or above
+  // the highest one, growing in between; none without height_shading
+  PlaceVisualizationParams vp;
+  ASSERT_NEAR_(height_shade(-5.0, vp), vp.shade_min_brightness, 1e-9);
+  ASSERT_NEAR_(height_shade(5.0, vp), 1.0, 1e-9);
+  ASSERT_LT_(height_shade(-1.0, vp), height_shade(0.0, vp));
+  vp.height_shading = false;
+  ASSERT_NEAR_(height_shade(-5.0, vp), 1.0, 1e-9);
+
+  // Rooms 3 m high, keyframes at 1.2 m: ceilings hidden, floors darker
+  PlaceVisualizationParams withCeilings;
+  withCeilings.hide_ceilings = false;
+  const PlaceVisualizationParams defaults;
+  for (const auto & [id, place] : pp.places()) {
+    const auto all =
+      build_place_object(pp, place, withCeilings)->getByClass<mrpt::viz::CPointCloudColoured>();
+    const auto cloud =
+      build_place_object(pp, place, defaults)->getByClass<mrpt::viz::CPointCloudColoured>();
+    ASSERT_(all && cloud);
+    ASSERT_LT_(cloud->size(), all->size());
+    std::size_t lowest = 0;
+    std::size_t highest = 0;
+    for (std::size_t i = 0; i < cloud->size(); i++) {
+      const float z = cloud->getPoint3Df(i).z;
+      ASSERT_LE_(z, 1.2f + defaults.ceiling_height);
+      if (z < cloud->getPoint3Df(lowest).z) {
+        lowest = i;
+      }
+      if (z > cloud->getPoint3Df(highest).z) {
+        highest = i;
+      }
+    }
+    const auto lo = cloud->getPointColor(lowest);
+    const auto hi = cloud->getPointColor(highest);
+    ASSERT_LT_(lo.R + lo.G + lo.B, hi.R + hi.G + hi.B);
   }
   std::cout << "Colors and scene objects: OK\n";
 }

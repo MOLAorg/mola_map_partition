@@ -42,6 +42,20 @@ struct PlaceVisualizationParams
   double label_height = 1.5;
   /// Alpha of the voxels of closed places, in [0, 255]
   uint8_t closed_alpha = 140;
+  /** Shade the voxels by their height above the keyframe (vehicle) pose of
+   *  the node that sees them: darker low, the full place color high, so
+   *  floors, walls and furniture read apart within a single color. */
+  bool height_shading = true;
+  /// Heights above the keyframe [m] drawn darkest, and in the full color
+  double shade_height_min = -2.0;
+  double shade_height_max = 1.0;
+  /// Brightness of the darkest voxels, in [0, 1]
+  double shade_min_brightness = 0.35;
+  /** Do not draw voxels higher than ceiling_height above the keyframe that
+   *  sees them: ceilings, which hide the rooms below them. */
+  bool hide_ceilings = true;
+  /// [m] above the keyframe (vehicle) pose
+  double ceiling_height = 1.0;
 };
 
 /** The color of a place: a fixed function of its id, so a place keeps its
@@ -49,9 +63,14 @@ struct PlaceVisualizationParams
  *  clear boundary inside) are drawn in a desaturated version of it. */
 [[nodiscard]] mrpt::img::TColor place_color(uint32_t id, bool unclear = false);
 
+/** The brightness factor, in [shade_min_brightness, 1], of a voxel at
+ *  `height` [m] above the keyframe that sees it (1 without height_shading). */
+[[nodiscard]] double height_shade(double height, const PlaceVisualizationParams & params);
+
 /** One place as a scene object, in the map frame: the voxels its nodes see
- *  (the centers of their signature voxels, without repeats), in its color,
- *  the path of its keyframes and a label with its id and state. */
+ *  (the centers of their signature voxels, without repeats), in its color
+ *  shaded by height, the path of its keyframes and a label with its id and
+ *  state. */
 [[nodiscard]] std::shared_ptr<mrpt::viz::CSetOfObjects> build_place_object(
   const PlacePartition & partition, const Place & place, const PlaceVisualizationParams & params);
 
