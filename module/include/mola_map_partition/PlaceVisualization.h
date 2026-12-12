@@ -42,19 +42,22 @@ struct PlaceVisualizationParams
   double label_height = 1.5;
   /// Alpha of the voxels of closed places, in [0, 255]
   uint8_t closed_alpha = 140;
-  /** Shade the voxels by their height above the keyframe (vehicle) pose of
-   *  the node that sees them: darker low, the full place color high, so
-   *  floors, walls and furniture read apart within a single color. */
+  /** Shade the voxels by their height above the sensor that saw them
+   *  (PlacePartition::node_signature_sensor()): darker low, the full place
+   *  color high, so floors, walls and furniture read apart within a single
+   *  color. */
   bool height_shading = true;
-  /// Heights above the keyframe [m] drawn darkest, and in the full color
+  /// Height above the sensor [m] at or below which voxels are darkest
   double shade_height_min = -2.0;
+  /// Height above the sensor [m] at or above which voxels have the full
+  /// color; must be above shade_height_min
   double shade_height_max = 1.0;
   /// Brightness of the darkest voxels, in [0, 1]
   double shade_min_brightness = 0.35;
-  /** Do not draw voxels higher than ceiling_height above the keyframe that
-   *  sees them: ceilings, which hide the rooms below them. */
+  /** Do not draw voxels higher than ceiling_height above the sensor that saw
+   *  them: ceilings, which hide the rooms below them. */
   bool hide_ceilings = true;
-  /// [m] above the keyframe (vehicle) pose
+  /// Height above the sensor [m] of the ceiling cut
   double ceiling_height = 1.0;
 };
 
@@ -64,7 +67,7 @@ struct PlaceVisualizationParams
 [[nodiscard]] mrpt::img::TColor place_color(uint32_t id, bool unclear = false);
 
 /** The brightness factor, in [shade_min_brightness, 1], of a voxel at
- *  `height` [m] above the keyframe that sees it (1 without height_shading). */
+ *  `height` [m] above the sensor that saw it (1 without height_shading). */
 [[nodiscard]] double height_shade(double height, const PlaceVisualizationParams & params);
 
 /** One place as a scene object, in the map frame: the voxels its nodes see

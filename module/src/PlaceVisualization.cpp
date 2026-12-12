@@ -91,11 +91,13 @@ std::shared_ptr<mrpt::viz::CSetOfObjects> build_place_object(
     const auto & pose = partition.keyframe_pose(partition.node_keyframe(n));
     centroid += pose.translation();
     zTop = std::max(zTop, pose.z());
+    // Heights are relative to the sensor that saw the voxels, where it was
+    // then, so each storey and slope gets the same shades whatever the
+    // vehicle frame and later pose corrections:
+    const double sensorZ = partition.node_signature_sensor(n).z;
     for (const auto key : graph.node_signature(n)) {
       const auto c = mp2p_icp_filters::signature_voxel_center(key, voxel);
-      // Heights are relative to the keyframe that sees the voxel, so each
-      // storey and slope gets the same shades:
-      const double height = c.z - pose.z();
+      const double height = c.z - sensorZ;
       if (params.hide_ceilings && height > params.ceiling_height) {
         continue;
       }

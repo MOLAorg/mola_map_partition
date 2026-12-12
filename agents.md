@@ -15,7 +15,7 @@ clang-format-14 (`scripts/formatter.sh`).
 ```
 module/include/mola_map_partition/
   PlacePartition.h      engine: nodes, signatures, overlap graph, active cut, id tracking, closed places
-  PlaceVisualization.h  place colors (fixed per id, shaded by height) and one scene object per place
+  PlaceVisualization.h  place colors (fixed per id, shaded by height above the sensor) and one scene object per place
   MapPartition.h        the MOLA module: worker thread, CPU token bucket, GUI, places to the map
 apps/mola-map-partition-replay.cpp  offline runs: a simplemap, or a recorded mapper input
 mola-cli-launchs/map_partition.yaml the module, next to launch files without it (mola_mapper > 0.1.0 has it: MOLA_WITH_MAP_PARTITION)

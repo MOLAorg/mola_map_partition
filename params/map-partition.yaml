@@ -36,12 +36,12 @@ params:
   point_size: ${MOLA_MAP_PARTITION_POINT_SIZE|5.0}             # [px] voxels seen by each place
   show_path: ${MOLA_MAP_PARTITION_SHOW_PATH|true}                # keyframe path of each place
   path_width: ${MOLA_MAP_PARTITION_PATH_WIDTH|4.0}               # [px]
-  # Voxels darker the lower they are, relative to the keyframe that sees them:
+  # Voxels darker the lower they are, relative to the sensor that saw them:
   height_shading: ${MOLA_MAP_PARTITION_HEIGHT_SHADING|true}
   shade_height_min: ${MOLA_MAP_PARTITION_SHADE_HEIGHT_MIN|-2.0}  # [m] darkest at or below
   shade_height_max: ${MOLA_MAP_PARTITION_SHADE_HEIGHT_MAX|1.0}   # [m] full color at or above
-  shade_min_brightness: ${MOLA_MAP_PARTITION_SHADE_MIN_BRIGHTNESS|0.35}
-  # Voxels higher than ceiling_height above that keyframe are not drawn:
+  shade_min_brightness: ${MOLA_MAP_PARTITION_SHADE_MIN_BRIGHTNESS|0.35}  # [0, 1]
+  # Voxels higher than ceiling_height above that sensor are not drawn:
   hide_ceilings: ${MOLA_MAP_PARTITION_HIDE_CEILINGS|true}
   ceiling_height: ${MOLA_MAP_PARTITION_CEILING_HEIGHT|1.0}       # [m]
   # [s] wait at the end for the final map; past it, the places as they are are the last ones

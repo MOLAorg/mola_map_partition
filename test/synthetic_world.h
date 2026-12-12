@@ -66,21 +66,25 @@ inline Pts floor_patch(double x0, double x1, double y0, double y1, double z)
   return pts;
 }
 
-/// A keyframe at `pose` seeing the points of `world` within `range` of it
+/// A keyframe at `pose` seeing the points of `world` within `range` of its
+/// sensor, mounted at `sensor` in the keyframe frame
 inline mrpt::obs::CSensoryFrame keyframe(
-  const Pts & world, const mrpt::poses::CPose3D & pose, double t, double range = 0)
+  const Pts & world, const mrpt::poses::CPose3D & pose, double t, double range = 0,
+  const mrpt::poses::CPose3D & sensor = mrpt::poses::CPose3D())
 {
+  const auto sensorInWorld = pose + sensor;
   auto pc = mrpt::maps::CSimplePointsMap::Create();
   for (const auto & w : world) {
-    if (range > 0 && (w - pose.translation()).norm() > range) {
+    if (range > 0 && (w - sensorInWorld.translation()).norm() > range) {
       continue;
     }
-    const auto l = pose.inverseComposePoint(w);
+    const auto l = sensorInWorld.inverseComposePoint(w);
     pc->insertPoint(static_cast<float>(l.x), static_cast<float>(l.y), static_cast<float>(l.z));
   }
   auto obs = mrpt::obs::CObservationPointCloud::Create();
   obs->timestamp = mrpt::Clock::fromDouble(t);
   obs->sensorLabel = "lidar";
+  obs->sensorPose = sensor;
   obs->pointcloud = pc;
   mrpt::obs::CSensoryFrame sf;
   sf.insert(obs);
@@ -94,15 +98,18 @@ struct Keyframe
   double t = 0;
 };
 
-/** Three rooms in a row (A, B, C: 8 x 6 m, 3 m high) joined by doors, whose
- *  floor patch is seen from both sides: walked A, B, C, then back to A after a
- *  pause. Returns the keyframes and the room of each one (0, 1, 2). */
-inline std::vector<Keyframe> three_rooms(std::vector<int> * roomOfKf = nullptr)
+/** Three rooms in a row (A, B, C: 8 x 6 m, 3 m high, the floor at `z`)
+ *  joined by doors, whose floor patch is seen from both sides: walked A, B, C,
+ *  then back to A after a pause, with the sensor 1.2 m above the floor and
+ *  the keyframe frame `sensorMount` below it. Returns the keyframes and the
+ *  room of each one (0, 1, 2). */
+inline std::vector<Keyframe> three_rooms(
+  std::vector<int> * roomOfKf = nullptr, double z = 0.0, double sensorMount = 0.0)
 {
-  const double z = 0.0;
+  const mrpt::poses::CPose3D sensor(0, 0, sensorMount, 0, 0, 0);
   const std::vector<Pts> rooms = {
-    room(0.0, 8.0, 0.0, 6.0, z, 3.0), room(8.1, 16.0, 0.0, 6.0, z, 3.0),
-    room(16.1, 24.0, 0.0, 6.0, z, 3.0)};
+    room(0.0, 8.0, 0.0, 6.0, z, z + 3.0), room(8.1, 16.0, 0.0, 6.0, z, z + 3.0),
+    room(16.1, 24.0, 0.0, 6.0, z, z + 3.0)};
   const Pts doorAB = floor_patch(7.0, 9.0, 2.5, 3.5, z + 0.01);
   const Pts doorBC = floor_patch(15.0, 17.0, 2.5, 3.5, z + 0.01);
   std::vector<Keyframe> out;
@@ -117,8 +124,8 @@ inline std::vector<Keyframe> three_rooms(std::vector<int> * roomOfKf = nullptr)
       if (r >= 1) {
         w.insert(w.end(), doorBC.begin(), doorBC.end());
       }
-      const mrpt::poses::CPose3D pose(x, y, 1.2, 0, 0, 0);
-      out.push_back({keyframe(w, pose, t), pose, t});
+      const mrpt::poses::CPose3D pose(x, y, z + 1.2 - sensorMount, 0, 0, 0);
+      out.push_back({keyframe(w, pose, t, 0, sensor), pose, t});
       if (roomOfKf) {
         roomOfKf->push_back(r);
       }

@@ -114,6 +114,7 @@ void MapPartition::initialize(const mrpt::containers::yaml & cfg)
   ASSERT_GT_(params_.cpu_budget, 0.0);
   ASSERT_GT_(params_.max_update_cpu, 0.0);
   ASSERT_GT_(params_.max_saved_cpu, 0.0);
+  ASSERT_GT_(params_.visualization.shade_height_max, params_.visualization.shade_height_min);
 
   partition_ = std::make_unique<PlacePartition>(params_.partition);
   params_hash_ = mp2p_icp_filters::partition_params_hash(params_.partition.partition);
