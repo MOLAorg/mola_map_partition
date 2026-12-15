@@ -4,7 +4,7 @@ Live place partition of a MOLA keyframe map (mola_mapper). Public repo, GPL-3.0.
 clang-format-14 (`scripts/formatter.sh`).
 
 - **CI and releases:** `develop` is protected by a ruleset (no deletion or force push; required checks
-  `clang-format-check` and `jazzy stable`; org admins bypass). Pushing a tag `X.Y.Z` runs
+  `clang-format-check`, `jazzy testing` and `license/cla`; org admins bypass). Pushing a tag `X.Y.Z` runs
   `github-release.yml`: `scripts/release.py check` must agree with the tag, and the release notes are
   the CHANGELOG.rst entry (`scripts/release.py notes`). `release.py` is identical in all MOLAorg repos.
 
