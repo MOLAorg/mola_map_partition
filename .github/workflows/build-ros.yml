@@ -130,7 +130,13 @@ jobs:
       - name: Install rosdep dependencies
         run: |
           . /opt/ros/*/setup.sh
-          for i in 1 2 3; do rosdep update && break || { echo "rosdep update failed (attempt $i/3), retrying..."; sleep 10; }; done
+          # Retry transient network failures, but fail the step after the last one.
+          for i in 1 2 3; do
+            rosdep update && break
+            [ "$i" -lt 3 ] || exit 1
+            echo "rosdep update failed (attempt $i/3), retrying..."
+            sleep 10
+          done
           # -r: keep installing the rest of the keys instead of stopping at the
           # first one rosdep can't resolve (e.g. a package not yet released on
           # this particular distro/channel). Don't fail the step on that either,
