@@ -32,6 +32,8 @@ namespace
 {
 uint8_t to_u8(double v) { return static_cast<uint8_t>(std::clamp(v, 0.0, 1.0) * 255.0 + 0.5); }
 
+uint8_t scaled(uint8_t c, double f) { return to_u8(static_cast<double>(c) / 255.0 * f); }
+
 // HSV in [0, 1] to RGB
 mrpt::img::TColor hsv(double h, double s, double v)
 {
@@ -58,6 +60,17 @@ mrpt::img::TColor place_color(uint32_t id, bool unclear)
   return hsv(h, s, v);
 }
 
+double height_shade(double height, const PlaceVisualizationParams & params)
+{
+  if (!params.height_shading) {
+    return 1.0;
+  }
+  const double span = params.shade_height_max - params.shade_height_min;
+  const double t = span > 0 ? std::clamp((height - params.shade_height_min) / span, 0.0, 1.0) : 1.0;
+  const double darkest = std::clamp(params.shade_min_brightness, 0.0, 1.0);
+  return darkest + (1.0 - darkest) * t;
+}
+
 std::shared_ptr<mrpt::viz::CSetOfObjects> build_place_object(
   const PlacePartition & partition, const Place & place, const PlaceVisualizationParams & params)
 {
@@ -78,8 +91,16 @@ std::shared_ptr<mrpt::viz::CSetOfObjects> build_place_object(
     const auto & pose = partition.keyframe_pose(partition.node_keyframe(n));
     centroid += pose.translation();
     zTop = std::max(zTop, pose.z());
+    // Heights are relative to the sensor that saw the voxels, where it was
+    // then, so each storey and slope gets the same shades whatever the
+    // vehicle frame and later pose corrections:
+    const double sensorZ = partition.node_signature_sensor(n).z;
     for (const auto key : graph.node_signature(n)) {
       const auto c = mp2p_icp_filters::signature_voxel_center(key, voxel);
+      const double height = c.z - sensorZ;
+      if (params.hide_ceilings && height > params.ceiling_height) {
+        continue;
+      }
       // One point per voxel, whatever the direction bucket:
       const auto ix = static_cast<int64_t>(std::floor(c.x / voxel)) & 0x1FFFFF;
       const auto iy = static_cast<int64_t>(std::floor(c.y / voxel)) & 0x1FFFFF;
@@ -89,9 +110,10 @@ std::shared_ptr<mrpt::viz::CSetOfObjects> build_place_object(
       if (!seen.insert(k).second) {
         continue;
       }
+      const double f = height_shade(height, params);
       cloud->insertPoint(
-        {static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.z), color.R,
-         color.G, color.B, alpha});
+        {static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.z),
+         scaled(color.R, f), scaled(color.G, f), scaled(color.B, f), alpha});
     }
   }
   cloud->setPointSize(params.point_size);

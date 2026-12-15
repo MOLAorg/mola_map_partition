@@ -19,10 +19,17 @@
 #include <mola_map_partition/PlaceVisualization.h>
 #include <mrpt/core/exceptions.h>
 #include <mrpt/system/filesystem.h>
+#include <mrpt/viz/CPointCloudColoured.h>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <iostream>
+#include <limits>
 #include <map>
+#include <memory>
 #include <set>
+#include <vector>
 
 #include "synthetic_world.h"
 
@@ -215,6 +222,90 @@ void test_street_one_unclear_place()
   ASSERT_GE_(pp0.places().size(), 2UL);
 }
 
+// The drawn voxels of each place, by place id, sorted: position [mm] and color
+std::map<uint32_t, std::vector<std::array<long, 6>>> drawn(
+  const PlacePartition & pp, const PlaceVisualizationParams & vp)
+{
+  std::map<uint32_t, std::vector<std::array<long, 6>>> out;
+  for (const auto & [id, place] : pp.places()) {
+    const auto cloud =
+      build_place_object(pp, place, vp)->getByClass<mrpt::viz::CPointCloudColoured>();
+    ASSERT_(cloud);
+    auto & v = out[id];
+    for (std::size_t i = 0; i < cloud->size(); i++) {
+      const auto pt = cloud->getPoint3Df(i);
+      const auto c = cloud->getPointColor(i);
+      v.push_back(
+        {std::lround(1e3 * pt.x), std::lround(1e3 * pt.y), std::lround(1e3 * pt.z), c.R, c.G, c.B});
+    }
+    std::sort(v.begin(), v.end());
+  }
+  return out;
+}
+
+// Every drawn voxel of each place is at most ceiling_height above `sensorZ`,
+// the height of the sensors that saw it, and has the place color shaded for
+// its height above them
+void check_heights(const PlacePartition & pp, const PlaceVisualizationParams & vp, double sensorZ)
+{
+  ASSERT_GE_(pp.places().size(), 2UL);
+  for (const auto & [id, place] : pp.places()) {
+    const auto cloud =
+      build_place_object(pp, place, vp)->getByClass<mrpt::viz::CPointCloudColoured>();
+    ASSERT_(cloud && cloud->size() > 0);
+    const auto color = place_color(place.id, place.unclear);
+    double lowest = std::numeric_limits<double>::infinity();
+    double highest = -std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < cloud->size(); i++) {
+      const double h = cloud->getPoint3Df(i).z - sensorZ;
+      ASSERT_LE_(h, vp.ceiling_height + 1e-4);
+      const double f = height_shade(h, vp);
+      const auto c = cloud->getPointColor(i);
+      ASSERT_LE_(std::abs(c.R - color.R * f), 1.0);
+      ASSERT_LE_(std::abs(c.G - color.G * f), 1.0);
+      ASSERT_LE_(std::abs(c.B - color.B * f), 1.0);
+      lowest = std::min(lowest, h);
+      highest = std::max(highest, h);
+    }
+    ASSERT_LT_(lowest, -0.5);  // floors
+    ASSERT_GT_(highest, 0.0);  // walls, up to the cut
+  }
+}
+
+// Heights are measured from the sensor that saw each voxel, where it was then:
+// in rooms at another height, with the keyframe frame on the floor and the
+// sensor mounted above it, and after a pose change too small to compute the
+// voxels again
+void test_heights_from_sensor()
+{
+  constexpr std::size_t N = 30;
+  const PlaceVisualizationParams vp;
+  const auto run = [&](const std::vector<synthetic::Keyframe> & kfs) {
+    auto pp = std::make_unique<PlacePartition>(room_params());
+    feed(*pp, kfs, 0, N);
+    return pp;
+  };
+  const auto base = run(synthetic::three_rooms());
+  check_heights(*base, vp, 1.2);
+  constexpr double dz = 5.0;
+  check_heights(*run(synthetic::three_rooms(nullptr, dz)), vp, dz + 1.2);
+  check_heights(*run(synthetic::three_rooms(nullptr, 0.0, 1.2)), vp, 1.2);
+
+  const auto before = drawn(*base, vp);
+  std::vector<mrpt::poses::CPose3D> poses;
+  for (std::size_t k = 0; k < N; k++) {
+    auto p = base->keyframe_pose(k);
+    p.z_incr(0.1);
+    poses.push_back(p);
+  }
+  const auto pendingBefore = base->pending();
+  base->set_poses(poses);
+  ASSERT_EQUAL_(base->pending(), pendingBefore);  // no node to compute again
+  ASSERT_(drawn(*base, vp) == before);
+  check_heights(*base, vp, 1.2);
+  std::cout << "Heights from the sensor: OK\n";
+}
+
 void test_colors_and_objects()
 {
   // Fixed per id, and distinct for neighbors:
@@ -232,6 +323,48 @@ void test_colors_and_objects()
     const auto obj = build_place_object(pp, place, {});
     ASSERT_EQUAL_(obj->size(), 3UL);  // cloud, path and label
   }
+
+  // Shades: darkest at or below the lowest height, the full color at or above
+  // the highest one, growing in between; none without height_shading
+  PlaceVisualizationParams vp;
+  ASSERT_NEAR_(height_shade(-5.0, vp), vp.shade_min_brightness, 1e-9);
+  ASSERT_NEAR_(height_shade(5.0, vp), 1.0, 1e-9);
+  ASSERT_NEAR_(height_shade(vp.shade_height_min, vp), vp.shade_min_brightness, 1e-9);
+  ASSERT_NEAR_(height_shade(vp.shade_height_max, vp), 1.0, 1e-9);
+  ASSERT_NEAR_(
+    height_shade(0.5 * (vp.shade_height_min + vp.shade_height_max), vp),
+    0.5 * (vp.shade_min_brightness + 1.0), 1e-9);
+  ASSERT_LT_(height_shade(-1.0, vp), height_shade(0.0, vp));
+  vp.height_shading = false;
+  ASSERT_NEAR_(height_shade(-5.0, vp), 1.0, 1e-9);
+
+  // Rooms 3 m high, keyframes at 1.2 m: ceilings hidden, floors darker
+  PlaceVisualizationParams withCeilings;
+  withCeilings.hide_ceilings = false;
+  const PlaceVisualizationParams defaults;
+  for (const auto & [id, place] : pp.places()) {
+    const auto all =
+      build_place_object(pp, place, withCeilings)->getByClass<mrpt::viz::CPointCloudColoured>();
+    const auto cloud =
+      build_place_object(pp, place, defaults)->getByClass<mrpt::viz::CPointCloudColoured>();
+    ASSERT_(all && cloud);
+    ASSERT_LT_(cloud->size(), all->size());
+    std::size_t lowest = 0;
+    std::size_t highest = 0;
+    for (std::size_t i = 0; i < cloud->size(); i++) {
+      const float z = cloud->getPoint3Df(i).z;
+      ASSERT_LE_(z, 1.2f + defaults.ceiling_height);
+      if (z < cloud->getPoint3Df(lowest).z) {
+        lowest = i;
+      }
+      if (z > cloud->getPoint3Df(highest).z) {
+        highest = i;
+      }
+    }
+    const auto lo = cloud->getPointColor(lowest);
+    const auto hi = cloud->getPointColor(highest);
+    ASSERT_LT_(lo.R + lo.G + lo.B, hi.R + hi.G + hi.B);
+  }
   std::cout << "Colors and scene objects: OK\n";
 }
 
@@ -245,6 +378,7 @@ int main()
     test_budget();
     test_street_one_unclear_place();
     test_colors_and_objects();
+    test_heights_from_sensor();
     std::cout << "All tests passed.\n";
     return 0;
   } catch (const std::exception & e) {

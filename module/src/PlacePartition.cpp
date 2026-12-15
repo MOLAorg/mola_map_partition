@@ -18,6 +18,11 @@
 #include <mola_map_partition/PlacePartition.h>
 #include <mrpt/core/exceptions.h>
 #include <mrpt/obs/CObservation.h>
+#include <mrpt/obs/CObservation2DRangeScan.h>
+#include <mrpt/obs/CObservation3DRangeScan.h>
+#include <mrpt/obs/CObservationPointCloud.h>
+#include <mrpt/obs/CObservationRotatingScan.h>
+#include <mrpt/obs/CObservationVelodyneScan.h>
 
 #include <algorithm>
 #include <cmath>
@@ -69,6 +74,32 @@ mrpt::obs::CSensoryFrame duplicated(const mrpt::obs::CSensoryFrame & sf)
     }
   }
   return out;
+}
+
+// The sensor of a keyframe in its own frame, as mp2p_icp keyframe signatures
+// take it: the mean of its range sensors mounted off the keyframe frame, or
+// that frame if there are none (a cloud stored with an identity sensorPose is
+// already in the vehicle frame and says nothing about the sensor)
+mrpt::math::TPoint3D sensor_offset(const mrpt::obs::CSensoryFrame & sf)
+{
+  mrpt::math::TPoint3D sum(0, 0, 0);
+  std::size_t count = 0;
+  for (const auto & obs : sf) {
+    if (
+      !obs || !(IS_CLASS(*obs, mrpt::obs::CObservationPointCloud) ||
+                IS_CLASS(*obs, mrpt::obs::CObservation3DRangeScan) ||
+                IS_CLASS(*obs, mrpt::obs::CObservationRotatingScan) ||
+                IS_CLASS(*obs, mrpt::obs::CObservationVelodyneScan) ||
+                IS_CLASS(*obs, mrpt::obs::CObservation2DRangeScan))) {
+      continue;
+    }
+    const auto t = obs->getSensorPose().translation();
+    if (t.norm() > 1e-6) {
+      sum += t;
+      count++;
+    }
+  }
+  return count == 0 ? sum : sum * (1.0 / static_cast<double>(count));
 }
 
 }  // namespace
@@ -147,6 +178,7 @@ void PlacePartition::add_keyframe(
   Keyframe k;
   k.observations = observations;
   k.pose = pose;
+  k.sensor_offset = sensor_offset(observations);
   k.stamp = stamp;
 
   const bool isNode =
@@ -193,6 +225,12 @@ mp2p_icp_filters::KeyframeSignature PlacePartition::signature_of(uint32_t kf) co
   const auto & k = keyframes_.at(kf);
   return mp2p_icp_filters::keyframe_signature_from_observations(
     duplicated(k.observations), k.pose, pipeline_, params_.partition.signature);
+}
+
+mrpt::math::TPoint3D PlacePartition::node_signature_sensor(uint32_t node) const
+{
+  const auto & nd = nodes_.at(node);
+  return nd.signature_pose.composePoint(keyframes_.at(nd.kf).sensor_offset);
 }
 
 std::size_t PlacePartition::pending() const

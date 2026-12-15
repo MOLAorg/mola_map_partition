@@ -221,6 +221,23 @@ void test_module_without_map()
   std::cout << "Module without a map: OK\n";
 }
 
+// Shade heights in the wrong order are refused at start
+void test_bad_shade_heights()
+{
+  auto mod = std::make_shared<mola::map_partition::MapPartition>();
+  mola::MinimalModuleContainer container({mod});
+  mod->setMinLoggingLevel(mrpt::system::LVL_ERROR);
+  bool thrown = false;
+  try {
+    mod->initialize(mrpt::containers::yaml::FromText(
+      "params:\n  shade_height_min: 1.0\n  shade_height_max: -2.0\n"));
+  } catch (const std::exception &) {
+    thrown = true;
+  }
+  ASSERT_(thrown);
+  std::cout << "Shade heights in the wrong order refused: OK\n";
+}
+
 }  // namespace
 
 int main()
@@ -229,6 +246,7 @@ int main()
     test_module_end_to_end(true);
     test_module_end_to_end(false);
     test_module_without_map();
+    test_bad_shade_heights();
     std::cout << "All tests passed.\n";
     return 0;
   } catch (const std::exception & e) {

@@ -21,6 +21,7 @@
 #include <mp2p_icp_filters/simplemap_partition.h>
 #include <mrpt/containers/yaml.h>
 #include <mrpt/core/Clock.h>
+#include <mrpt/math/TPoint3D.h>
 #include <mrpt/obs/CSensoryFrame.h>
 #include <mrpt/poses/CPose3D.h>
 
@@ -248,6 +249,11 @@ public:
     return keyframes_.at(kf).pose;
   }
 
+  /** Where the voxels of a graph node were seen from, in the map frame: its
+   *  sensor (the mean of the range sensors of its keyframe, or the keyframe
+   *  itself if none is mounted off it), at the pose of its last signature. */
+  [[nodiscard]] mrpt::math::TPoint3D node_signature_sensor(uint32_t node) const;
+
   /// Keyframes whose place changed at least once while it was closed (and then reopened)
   [[nodiscard]] std::size_t keyframes_changed_after_closed() const;
 
@@ -267,6 +273,8 @@ private:
   {
     mrpt::obs::CSensoryFrame observations;  ///< shallow; released when not needed
     mrpt::poses::CPose3D pose;
+    /// Its sensor in the keyframe frame, as the signatures take it
+    mrpt::math::TPoint3D sensor_offset{0, 0, 0};
     mrpt::Clock::time_point stamp;
     int64_t node = -1;  ///< candidate node index, or -1
     /// Links to nodes (not for nodes), once computed

@@ -53,6 +53,8 @@ struct MapPartition::Gui
   mola::gui::LiveString::Ptr lbCpu = std::make_shared<mola::gui::LiveString>(" ");
   std::atomic_bool show{true};
   std::atomic_bool show_labels{true};
+  std::atomic_bool height_shading{true};
+  std::atomic_bool hide_ceilings{true};
   std::atomic_bool style_changed{false};
   bool window_created = false;
   /// Revision of each place as drawn, and whether its object is visible
@@ -102,10 +104,17 @@ void MapPartition::initialize(const mrpt::containers::yaml & cfg)
   get("label_height", params_.visualization.label_height);
   get("show_path", params_.visualization.show_path);
   get("path_width", params_.visualization.path_width);
+  get("height_shading", params_.visualization.height_shading);
+  get("shade_height_min", params_.visualization.shade_height_min);
+  get("shade_height_max", params_.visualization.shade_height_max);
+  get("shade_min_brightness", params_.visualization.shade_min_brightness);
+  get("hide_ceilings", params_.visualization.hide_ceilings);
+  get("ceiling_height", params_.visualization.ceiling_height);
   ASSERT_GT_(params_.update_period, 0.0);
   ASSERT_GT_(params_.cpu_budget, 0.0);
   ASSERT_GT_(params_.max_update_cpu, 0.0);
   ASSERT_GT_(params_.max_saved_cpu, 0.0);
+  ASSERT_GT_(params_.visualization.shade_height_max, params_.visualization.shade_height_min);
 
   partition_ = std::make_unique<PlacePartition>(params_.partition);
   params_hash_ = mp2p_icp_filters::partition_params_hash(params_.partition.partition);
@@ -179,6 +188,8 @@ void MapPartition::gui_initialize()
   }
   gui_ = std::make_shared<Gui>();
   gui_->show_labels = params_.visualization.show_labels;
+  gui_->height_shading = params_.visualization.height_shading;
+  gui_->hide_ceilings = params_.visualization.hide_ceilings;
 }
 
 double MapPartition::average_cpu_share() const
@@ -215,6 +226,14 @@ void MapPartition::draw_places(bool redrawAll)
                                         gp->show_labels = v;
                                         gp->style_changed = true;
                                       }});
+    tab.widgets.emplace_back(CheckBox{"Shade by height", g.height_shading.load(), [gp](bool v) {
+                                        gp->height_shading = v;
+                                        gp->style_changed = true;
+                                      }});
+    tab.widgets.emplace_back(CheckBox{"Hide ceilings", g.hide_ceilings.load(), [gp](bool v) {
+                                        gp->hide_ceilings = v;
+                                        gp->style_changed = true;
+                                      }});
     desc.tabs.emplace_back(std::move(tab));
     visualizer_->create_subwindow_from_description(desc);
     g.window_created = true;
@@ -223,6 +242,8 @@ void MapPartition::draw_places(bool redrawAll)
 
   auto vp = params_.visualization;
   vp.show_labels = g.show_labels;
+  vp.height_shading = g.height_shading;
+  vp.hide_ceilings = g.hide_ceilings;
   const auto & places = partition_->places();
   for (const auto id : partition_->take_removed_places()) {
     visualizer_->update_3d_object(
