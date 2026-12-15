@@ -6,7 +6,8 @@
 #   mp2p_icp (mp2p_icp_core): live partitions and the keyframe metadata helpers
 #     (merged, not released yet).
 #
-# Drop them once released.
+# Drop them once released, together with the workflow's rosdep
+# --skip-keys mola_mapper.
 repositories:
   mola:
     type: git

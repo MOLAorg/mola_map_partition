@@ -136,7 +136,13 @@ jobs:
           # this particular distro/channel). Don't fail the step on that either,
           # so the build/test steps below still run and report their own,
           # more specific errors instead of the job stopping here.
-          rosdep install --from-paths . /tmp/mola_deps --ignore-src -r -y || \
+          #
+          # mola_mapper is skipped: it is optional (the replay tool builds
+          # without it), and its binary brings in the released mola_kernel,
+          # whose headers in /opt/ros shadow those of the newer one built here
+          # from source. Drop the skip with dependencies.repos.
+          rosdep install --from-paths . /tmp/mola_deps --ignore-src -r -y \
+            --skip-keys mola_mapper || \
             echo "::warning::rosdep install reported missing dependencies; continuing anyway"
 
       - name: Build with colcon
