@@ -2,13 +2,18 @@ name: CI clang-format
 
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
   clang-format-check:
     name: clang-format-check
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Git submodules
         run: |
@@ -24,4 +29,3 @@ jobs:
 
       - name: Check code style
         run: bash scripts/formatter.sh --check
-

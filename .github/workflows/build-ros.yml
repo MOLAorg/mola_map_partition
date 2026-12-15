@@ -7,7 +7,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
-# Two stable distributions for now, and one run per branch at a time.
+# One run per branch at a time: a new push cancels the older run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -36,10 +36,33 @@ jobs:
             ros_distribution: humble
             use_ros_testing: false
 
+          - name: humble testing
+            docker_image: ubuntu:jammy
+            ros_distribution: humble
+            use_ros_testing: true
+
           # Jazzy Jalisco (May 2024 - May 2029)
           - name: jazzy stable
             docker_image: ros:jazzy
             ros_distribution: jazzy
+            use_ros_testing: false
+
+          - name: jazzy testing
+            docker_image: ubuntu:noble
+            ros_distribution: jazzy
+            use_ros_testing: true
+
+          # Lyrical Luth (May 2026 - May 2031)
+          - name: lyrical stable
+            docker_image: ros:lyrical
+            ros_distribution: lyrical
+            use_ros_testing: false
+
+          # Rolling Ridley (No End-Of-Life). ros:rolling follows the Ubuntu
+          # release that rolling targets, so it needs no re-pinning.
+          - name: rolling stable
+            docker_image: ros:rolling
+            ros_distribution: rolling
             use_ros_testing: false
 
     container:
@@ -107,13 +130,25 @@ jobs:
       - name: Install rosdep dependencies
         run: |
           . /opt/ros/*/setup.sh
-          rosdep update
+          # Retry transient network failures, but fail the step after the last one.
+          for i in 1 2 3; do
+            rosdep update && break
+            [ "$i" -lt 3 ] || exit 1
+            echo "rosdep update failed (attempt $i/3), retrying..."
+            sleep 10
+          done
           # -r: keep installing the rest of the keys instead of stopping at the
           # first one rosdep can't resolve (e.g. a package not yet released on
           # this particular distro/channel). Don't fail the step on that either,
           # so the build/test steps below still run and report their own,
           # more specific errors instead of the job stopping here.
-          rosdep install --from-paths . /tmp/mola_deps --ignore-src -r -y || \
+          #
+          # mola_mapper is skipped: it is optional (the replay tool builds
+          # without it), and its binary brings in the released mola_kernel,
+          # whose headers in /opt/ros shadow those of the newer one built here
+          # from source. Drop the skip with dependencies.repos.
+          rosdep install --from-paths . /tmp/mola_deps --ignore-src -r -y \
+            --skip-keys mola_mapper || \
             echo "::warning::rosdep install reported missing dependencies; continuing anyway"
 
       - name: Build with colcon
